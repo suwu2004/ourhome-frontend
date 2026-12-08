@@ -292,7 +292,7 @@ export function MemoryRoom({
                       ))}
                     </details>
                   )}
-                  <div style={{ marginTop: 6, fontSize: 9.5, color: C.mutedLight }}>{memory.expires_at ? `按记录保留至 ${displayDate(memory.expires_at)}` : '未设置固定到期时间'} · 72 小时仅用于聊天接续检索</div>
+                  <div style={{ marginTop: 6, fontSize: 9.5, color: C.mutedLight }}>{memory.should_continue ? '未完成事项 · 不会因72小时窗口自动到期' : (memory.expires_at ? `按记录保留至 ${displayDate(memory.expires_at)}` : '未设置固定到期时间')}</div>
                 </div>
               ))}
               {!workingLoading && !workingError && (
