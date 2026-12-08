@@ -1,3 +1,5 @@
+import { canUseAlternateBackend } from './apiRoutePolicy.js';
+
 import {
   localFirstReadPath,
   listPendingMutations,
@@ -100,11 +102,13 @@ function alternateBackendBase() {
 }
 
 function mayTryAlternateRead(value, options = {}) {
-  return BACKEND === '/api'
-    && DIRECT_BACKEND
-    && DIRECT_BACKEND !== BACKEND
-    && mayRetryRead(options)
-    && isLogicalBackendUrl(value);
+  return canUseAlternateBackend({
+    primaryBase: BACKEND,
+    alternateBase: DIRECT_BACKEND,
+    url: value,
+    method: requestMethod(options),
+    hasSignal: Boolean(options.signal),
+  });
 }
 
 function emitApiRoute(reason = '') {
