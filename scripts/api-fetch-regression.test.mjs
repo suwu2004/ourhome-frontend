@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
+import { canUseAlternateBackend } from '../src/apiRoutePolicy.js';
 
 const storage = new Map([['ourhome_token', 'test-token']]);
 
@@ -501,4 +502,32 @@ test('read requests use a finite timeout without changing mutation retry semanti
   assert.match(source, /latestCacheWriteVersions/);
   assert.doesNotMatch(source, /void Promise\.all\(cacheWrites\)\.catch/);
   assert.doesNotMatch(source, /await Promise\.all\(cacheWrites\)/);
+});
+
+test('Android absolute Vercel proxy can safely fall back to direct Render for reads', () => {
+  const primaryBase = 'https://ourhome-frontend.vercel.app/api';
+  const alternateBase = 'https://ourhome-backend.onrender.com';
+  const url = `${primaryBase}/sessions/1/messages`;
+
+  assert.equal(canUseAlternateBackend({
+    primaryBase, alternateBase, url, method: 'GET',
+  }), true);
+  assert.equal(canUseAlternateBackend({
+    primaryBase, alternateBase, url, method: 'POST',
+  }), false, 'mutations must never be cross-routed');
+  assert.equal(canUseAlternateBackend({
+    primaryBase, alternateBase, url, method: 'GET', hasSignal: true,
+  }), false, 'caller-owned abort signals keep their semantics');
+  assert.equal(canUseAlternateBackend({
+    primaryBase, alternateBase, url: `${primaryBase}-attacker.example/sessions`, method: 'GET',
+  }), false, 'the route prefix must match on a path boundary');
+  assert.equal(canUseAlternateBackend({
+    primaryBase, alternateBase: primaryBase, url, method: 'GET',
+  }), false, 'identical primary and alternate routes are not a fallback');
+});
+
+test('Android build config prefers the public Vercel API proxy and keeps Render as backup', async () => {
+  const env = await readFile(new URL('../.env.android', import.meta.url), 'utf8');
+  assert.match(env, /^VITE_BACKEND_URL=https:\/\/ourhome-frontend\.vercel\.app\/api\s*$/m);
+  assert.match(env, /^VITE_DIRECT_BACKEND_URL=https:\/\/ourhome-backend\.onrender\.com\s*$/m);
 });
