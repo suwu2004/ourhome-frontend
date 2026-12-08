@@ -15,3 +15,10 @@ test('historical list is reserved for archived, expired, and explicitly resolved
   assert.match(room, /\['archived', 'expired', 'resolved'\]\.includes\(memory\.status\)/);
   assert.match(room, /历史临时记忆/);
 });
+
+
+test('manual archive and restore controls are available for temporary memories', () => {
+  assert.match(room, /updateWorkingMemory\(memory, \{ status: 'archived' \}\)/);
+  assert.match(room, /status: 'active', should_continue: true, expires_at: null/);
+  assert.match(room, /手动归档这条临时记忆/);
+});

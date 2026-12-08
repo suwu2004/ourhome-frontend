@@ -103,6 +103,28 @@ export function MemoryRoom({
   const [workingLoading, setWorkingLoading] = useState(false);
   const [workingError, setWorkingError] = useState('');
   const [workingRefreshKey, setWorkingRefreshKey] = useState(0);
+  const [memoryActionId, setMemoryActionId] = useState('');
+  const [workingActionError, setWorkingActionError] = useState('');
+
+  async function updateWorkingMemory(memory, updates) {
+    if (!memory?.id || memoryActionId) return;
+    setMemoryActionId(String(memory.id));
+    setWorkingActionError('');
+    try {
+      const response = await apiFetch(`${BACKEND}/memory-marks/${encodeURIComponent(memory.id)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(updates),
+      });
+      const payload = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(payload?.error || '记忆状态更新失败');
+      setWorkingRefreshKey(key => key + 1);
+    } catch (error) {
+      setWorkingActionError(error.message || '记忆状态更新失败');
+    } finally {
+      setMemoryActionId('');
+    }
+  }
 
   useEffect(() => {
     if (!visible) return undefined;
@@ -268,6 +290,7 @@ export function MemoryRoom({
               {!workingLoading && !workingError && activeWorkingMemories.length === 0 && (
                 <div style={{ textAlign: 'center', fontSize: 12, color: C.muted, letterSpacing: '.04em', padding: '20px 0' }}>目前没有仍在保留期内的临时记忆。</div>
               )}
+              {!workingLoading && !workingError && workingActionError && <div role="alert" style={{ fontSize: 11, color: C.blushDeep, padding: '6px 0' }}>{workingActionError}</div>}
               {!workingLoading && !workingError && activeWorkingMemories.map((memory, idx) => (
                 <div key={memory.id ?? idx} style={{ marginBottom: 13, paddingBottom: 13, borderBottom: idx === activeWorkingMemories.length - 1 ? 'none' : `1px solid ${C.borderLight}` }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 5 }}>
@@ -275,7 +298,12 @@ export function MemoryRoom({
                       <span style={{ fontSize: 10.5, fontWeight: 700, color: C.honeyDeep }}>{memory.topic || '近期话题'}</span>
                       <span style={{ flexShrink: 0, padding: '1px 6px', borderRadius: 999, background: C.honeyLight, color: C.honeyDeep, fontSize: 9 }}>{memory.should_continue ? '待续' : '近况'}</span>
                     </div>
-                    <span style={{ fontSize: 9.5, color: C.mutedLight, flexShrink: 0 }}>{displayDate(memory.created_at)}</span>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 9, flexShrink: 0 }}>
+                      <span style={{ fontSize: 9.5, color: C.mutedLight }}>{displayDate(memory.created_at)}</span>
+                      <button type="button" onClick={() => updateWorkingMemory(memory, { status: 'archived' })} disabled={Boolean(memoryActionId)} aria-label="手动归档这条临时记忆" style={{ border: `1px solid ${C.border}`, borderRadius: 999, background: C.white, color: C.muted, padding: '3px 8px', fontSize: 10, fontFamily: 'inherit', opacity: memoryActionId && memoryActionId !== String(memory.id) ? 0.55 : 1 }}>
+                        {memoryActionId === String(memory.id) ? '处理中…' : '归档'}
+                      </button>
+                    </div>
                   </div>
                   <div style={{ fontSize: 13, lineHeight: 1.7, color: C.text, whiteSpace: 'pre-wrap' }}>{memory.summary}</div>
                   {Array.isArray(memory.metadata?.memory_versions) && memory.metadata.memory_versions.length > 0 && (
@@ -306,6 +334,7 @@ export function MemoryRoom({
                         <div className="memory-history-row-head">
                           <strong>{memory.topic || '近期话题'}</strong>
                           <span>{memory.status === 'archived' ? '已归档' : memory.status === 'expired' ? '已到期' : memory.status === 'resolved' ? '已完成' : '较早记录 · 保留中'}</span>
+                          {memory.status === 'archived' && <button type="button" onClick={() => updateWorkingMemory(memory, { status: 'active', should_continue: true, expires_at: null })} disabled={Boolean(memoryActionId)} style={{ border: `1px solid ${C.border}`, borderRadius: 999, background: C.white, color: C.honeyDeep, padding: '2px 8px', fontSize: 10, fontFamily: 'inherit' }}>{memoryActionId === String(memory.id) ? '处理中…' : '恢复待续'}</button>}
                         </div>
                         <div className="memory-history-row-date">{displayDate(memory.created_at || memory.updated_at)}</div>
                         <div className="memory-history-row-summary">{memory.summary}</div>
