@@ -39,7 +39,7 @@ test('temporary memory includes current notes and archived history without dupli
   assert.match(memory, /setWorkingHistory\(Array\.isArray\(payload\?\.historyMarks\)/);
   assert.doesNotMatch(memory, /dailySummaries|setDailySummaries|每日摘要/);
   assert.match(memory, /历史临时记忆/);
-  assert.match(memory, /72 小时仅用于聊天接续检索/);
+  assert.match(memory, /未完成事项 · 不会因72小时窗口自动到期/);
   assert.match(memory, /memory\.should_continue \? '待续' : '近况'/);
   assert.match(memoryCss, /\.memory-history-disclosure/);
 });
