@@ -104,12 +104,12 @@ export function MemoryRoom({
   const [workingError, setWorkingError] = useState('');
   const [workingRefreshKey, setWorkingRefreshKey] = useState(0);
   const [memoryActionId, setMemoryActionId] = useState('');
-  const [memoryActionError, setMemoryActionError] = useState('');
+  const [workingActionError, setWorkingActionError] = useState('');
 
   async function updateWorkingMemory(memory, updates) {
     if (!memory?.id || memoryActionId) return;
     setMemoryActionId(String(memory.id));
-    setMemoryActionError('');
+    setWorkingActionError('');
     try {
       const response = await apiFetch(`${BACKEND}/memory-marks/${encodeURIComponent(memory.id)}`, {
         method: 'PATCH',
@@ -120,7 +120,7 @@ export function MemoryRoom({
       if (!response.ok) throw new Error(payload?.error || '记忆状态更新失败');
       setWorkingRefreshKey(key => key + 1);
     } catch (error) {
-      setMemoryActionError(error.message || '记忆状态更新失败');
+      setWorkingActionError(error.message || '记忆状态更新失败');
     } finally {
       setMemoryActionId('');
     }
@@ -290,7 +290,7 @@ export function MemoryRoom({
               {!workingLoading && !workingError && activeWorkingMemories.length === 0 && (
                 <div style={{ textAlign: 'center', fontSize: 12, color: C.muted, letterSpacing: '.04em', padding: '20px 0' }}>目前没有仍在保留期内的临时记忆。</div>
               )}
-              {!workingLoading && !workingError && memoryActionError && <div role="alert" style={{ fontSize: 11, color: C.blushDeep, padding: '6px 0' }}>{memoryActionError}</div>}
+              {!workingLoading && !workingError && workingActionError && <div role="alert" style={{ fontSize: 11, color: C.blushDeep, padding: '6px 0' }}>{workingActionError}</div>}
               {!workingLoading && !workingError && activeWorkingMemories.map((memory, idx) => (
                 <div key={memory.id ?? idx} style={{ marginBottom: 13, paddingBottom: 13, borderBottom: idx === activeWorkingMemories.length - 1 ? 'none' : `1px solid ${C.borderLight}` }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 5 }}>
