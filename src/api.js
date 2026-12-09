@@ -1,4 +1,4 @@
-import { canUseAlternateBackend } from './apiRoutePolicy.js';
+import { canUseAlternateBackend, resolveBackendUrl } from './apiRoutePolicy.js';
 
 import {
   localFirstReadPath,
@@ -92,9 +92,7 @@ function isLogicalBackendUrl(value) {
 }
 
 function backendUrl(value, base = activeBackend) {
-  const text = String(value || '');
-  if (!isLogicalBackendUrl(text) || base === BACKEND) return text;
-  return `${base}${text.slice(BACKEND.length)}`;
+  return resolveBackendUrl(value, BACKEND, base);
 }
 
 function alternateBackendBase() {
@@ -105,7 +103,7 @@ function mayTryAlternateRead(value, options = {}) {
   return canUseAlternateBackend({
     primaryBase: BACKEND,
     alternateBase: DIRECT_BACKEND,
-    url: value,
+    url: backendUrl(value, BACKEND),
     method: requestMethod(options),
     hasSignal: Boolean(options.signal),
   });
