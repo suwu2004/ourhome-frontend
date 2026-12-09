@@ -1,9 +1,36 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { canUseAlternateBackend } from '../src/apiRoutePolicy.js';
+import { canUseAlternateBackend, resolveBackendUrl } from '../src/apiRoutePolicy.js';
 
 const storage = new Map([['ourhome_token', 'test-token']]);
+
+test('Android absolute backend resolves logical API paths and enables safe Render fallback', () => {
+  const primary = 'https://ourhome-frontend.vercel.app/api';
+  const direct = 'https://ourhome-backend.onrender.com';
+
+  assert.equal(
+    resolveBackendUrl('/api/sessions', primary, primary),
+    'https://ourhome-frontend.vercel.app/api/sessions',
+  );
+  assert.equal(
+    resolveBackendUrl('/api/sessions/1/messages?limit=80', primary, direct),
+    'https://ourhome-backend.onrender.com/sessions/1/messages?limit=80',
+  );
+  assert.equal(
+    canUseAlternateBackend({ primaryBase: primary, alternateBase: direct, url: '/api/sessions' }),
+    true,
+  );
+  assert.equal(
+    canUseAlternateBackend({ primaryBase: primary, alternateBase: direct, url: '/api/sessions', method: 'POST' }),
+    false,
+  );
+  assert.equal(
+    resolveBackendUrl('/api/sessions', '/api', '/api'),
+    '/api/sessions',
+  );
+});
+
 
 function installBrowserGlobals() {
   globalThis.localStorage = {
