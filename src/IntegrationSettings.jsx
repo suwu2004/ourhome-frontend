@@ -48,6 +48,7 @@ export default function IntegrationSettings({ apiFetch, backend, theme, embedded
   const [webSearchEnabled, setWebSearchEnabled] = useState(true);
   const [webProvider, setWebProvider] = useState('linkup');
   const [mcpDraft, setMcpDraft] = useState({ name: '', url: '', token: '', gameMode: false });
+  const [editingMcpId, setEditingMcpId] = useState(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -120,15 +121,17 @@ export default function IntegrationSettings({ apiFetch, backend, theme, embedded
     setError('');
     setNotice('');
     try {
-      const response = await apiFetch(`${backend}/connections`, {
-        method: 'POST',
+      const editingConnection = mcpConnections.find(item => item.id === editingMcpId);
+      const response = await apiFetch(editingConnection ? `${backend}/connections/${editingConnection.id}` : `${backend}/connections`, {
+        method: editingConnection ? 'PATCH' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind: 'mcp', name: mcpDraft.name.trim(), url: mcpDraft.url.trim(), secret: mcpDraft.token.trim() || undefined, enabled: true, config: { read_only: true, game_mode: mcpDraft.gameMode } }),
+        body: JSON.stringify({ kind: 'mcp', name: mcpDraft.name.trim(), url: mcpDraft.url.trim(), ...(mcpDraft.token.trim() ? { secret: mcpDraft.token.trim() } : {}), enabled: editingConnection ? editingConnection.enabled : true, config: { ...(editingConnection?.config || {}), read_only: true, game_mode: mcpDraft.gameMode } }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || '保存 MCP 失败');
       setMcpDraft({ name: '', url: '', token: '', gameMode: false });
-      setNotice(mcpDraft.gameMode ? '游戏 MCP 已保存：只开放只读工具和少量白名单动作' : 'MCP 已保存，默认只开放服务器声明为只读的工具');
+      setEditingMcpId(null);
+      setNotice(editingConnection ? 'MCP 配置已更新' : (mcpDraft.gameMode ? '游戏 MCP 已保存：只开放只读工具和少量白名单动作' : 'MCP 已保存，默认只开放服务器声明为只读的工具'));
       await loadConnections();
     } catch (err) {
       setError(err.message);
@@ -154,6 +157,20 @@ export default function IntegrationSettings({ apiFetch, backend, theme, embedded
     } finally {
       setBusy(false);
     }
+  };
+
+  const editMcp = connection => {
+    setEditingMcpId(connection.id);
+    setMcpDraft({ name: connection.name || '', url: connection.url || '', token: '', gameMode: Boolean(connection.config?.game_mode) });
+    setError('');
+    setNotice('正在编辑现有 MCP；Bearer Token 留空会保留原密钥。');
+  };
+
+  const cancelMcpEdit = () => {
+    setEditingMcpId(null);
+    setMcpDraft({ name: '', url: '', token: '', gameMode: false });
+    setError('');
+    setNotice('已取消编辑');
   };
 
   const testConnection = async connection => {
@@ -236,6 +253,7 @@ export default function IntegrationSettings({ apiFetch, backend, theme, embedded
               <input type="checkbox" checked={connection.enabled} onChange={event => patchConnection(connection, { enabled: event.target.checked })} aria-label={`启用 ${connection.name}`} />
             </div>
             <div style={{ display: 'flex', gap: 10, marginTop: 7, fontSize: 10.5 }}>
+              <button type="button" onClick={() => editMcp(connection)} disabled={busy} style={{ ...textButton, color: theme.honeyDeep }}>编辑</button>
               <button type="button" onClick={() => testConnection(connection)} disabled={busy} style={{ ...textButton, color: theme.honeyDeep }}>测试并读取工具</button>
               {supportsAgentInceptionUrl(connection.url) && <button type="button" onClick={() => patchConnection(connection, { config: { ...(connection.config || {}), read_only: true, game_mode: !connection.config?.game_mode } })} disabled={busy} style={{ ...textButton, color: theme.honeyDeep }}>{connection.config?.game_mode ? '关闭游戏操作' : '启用游戏操作'}</button>}
               <button type="button" onClick={() => removeConnection(connection)} disabled={busy} style={{ ...textButton, color: theme.muted, marginLeft: 'auto' }}>删除</button>
@@ -245,7 +263,7 @@ export default function IntegrationSettings({ apiFetch, backend, theme, embedded
       </div>
 
       <form onSubmit={saveMcp} style={{ display: 'grid', gap: 8, padding: 11, borderRadius: 12, background: theme.cream, border: `1px solid ${theme.borderLight}` }}>
-        <div style={{ fontSize: 11.5, fontWeight: 700 }}>添加远程 MCP</div>
+        <div style={{ fontSize: 11.5, fontWeight: 700 }}>{editingMcpId ? '编辑远程 MCP' : '添加远程 MCP'}</div>
         <input aria-label="MCP 名称" value={mcpDraft.name} onChange={event => setMcpDraft(value => ({ ...value, name: event.target.value }))} placeholder="名称，例如：Tavily MCP" style={field} />
         <input aria-label="MCP 地址" value={mcpDraft.url} onChange={event => setMcpDraft(value => ({ ...value, url: event.target.value }))} placeholder="https://example.com/mcp" inputMode="url" style={field} />
         <input aria-label="MCP Bearer Token" type="password" value={mcpDraft.token} onChange={event => setMcpDraft(value => ({ ...value, token: event.target.value }))} placeholder="Bearer Token（没有则留空）" autoComplete="new-password" style={field} />
@@ -253,7 +271,10 @@ export default function IntegrationSettings({ apiFetch, backend, theme, embedded
           <input type="checkbox" checked={mcpDraft.gameMode} onChange={event => setMcpDraft(value => ({ ...value, gameMode: event.target.checked }))} />
           <span><strong style={{ color: theme.text }}>Agent Inception 游戏模式</strong><br />仅允许查看世界，以及加入、移动、耕地、种植、收获、说话和写日记；建造、点火及其他写入仍会被拦截。官方世界链接本身是访问凭证，请勿公开分享。</span>
         </label>
-        <button type="submit" disabled={busy} style={{ ...softButton, justifySelf: 'end', color: theme.white, background: theme.honey, borderColor: theme.honey }}>{busy ? '保存中…' : '保存 MCP'}</button>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
+          {editingMcpId && <button type="button" onClick={cancelMcpEdit} disabled={busy} style={softButton}>取消编辑</button>}
+          <button type="submit" disabled={busy} style={{ ...softButton, color: theme.white, background: theme.honey, borderColor: theme.honey }}>{busy ? '保存中…' : (editingMcpId ? '保存修改' : '保存 MCP')}</button>
+        </div>
       </form>
 
       {notice && <div role="status" style={{ marginTop: 8, fontSize: 11, color: theme.honeyDeep }}>{notice}</div>}
