@@ -265,3 +265,6 @@
   .drawing-tools { grid-template-columns: 1fr 1fr; }
   .drawing-tools .toy-primary { grid-column: 1 / -1; }
 }
+
+.toybox-game-card--farm { background: linear-gradient(145deg, rgba(249, 250, 231, .98), rgba(220, 236, 203, .78)); }
+.toybox-room--night .toybox-game-card--farm { background: linear-gradient(145deg, rgba(62, 75, 55, .9), rgba(70, 61, 47, .9)); }
