@@ -26,10 +26,11 @@ function detectWebProvider(connection) {
 function mcpTestNotice(data) {
   const toolCount = Number(data.tool_count) || 0;
   const repairCount = Number(data.schema_repairs) || 0;
-  if (!toolCount) return '连接成功，但服务器没有开放只读工具';
+  if (!toolCount) return '连接成功，但没有开放可用工具';
+  const modeLabel = data.game_mode ? `（含 ${Number(data.write_tool_count) || 0} 个白名单游戏操作）` : '（只读）';
   return repairCount
-    ? `连接成功，发现 ${toolCount} 个只读工具，已兼容修复 ${repairCount} 处参数`
-    : `连接成功，发现 ${toolCount} 个只读工具，参数格式正常`;
+    ? `连接成功，发现 ${toolCount} 个工具${modeLabel}，已兼容修复 ${repairCount} 处参数`
+    : `连接成功，发现 ${toolCount} 个工具${modeLabel}，参数格式正常`;
 }
 
 export default function IntegrationSettings({ apiFetch, backend, theme, embedded = false }) {
@@ -37,7 +38,7 @@ export default function IntegrationSettings({ apiFetch, backend, theme, embedded
   const [webSearchKey, setWebSearchKey] = useState('');
   const [webSearchEnabled, setWebSearchEnabled] = useState(true);
   const [webProvider, setWebProvider] = useState('linkup');
-  const [mcpDraft, setMcpDraft] = useState({ name: '', url: '', token: '' });
+  const [mcpDraft, setMcpDraft] = useState({ name: '', url: '', token: '', gameMode: false });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -109,12 +110,12 @@ export default function IntegrationSettings({ apiFetch, backend, theme, embedded
       const response = await apiFetch(`${backend}/connections`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ kind: 'mcp', name: mcpDraft.name.trim(), url: mcpDraft.url.trim(), secret: mcpDraft.token.trim() || undefined, enabled: true, config: { read_only: true } }),
+        body: JSON.stringify({ kind: 'mcp', name: mcpDraft.name.trim(), url: mcpDraft.url.trim(), secret: mcpDraft.token.trim() || undefined, enabled: true, config: { read_only: true, game_mode: mcpDraft.gameMode } }),
       });
       const data = await response.json();
       if (!response.ok) throw new Error(data.error || '保存 MCP 失败');
-      setMcpDraft({ name: '', url: '', token: '' });
-      setNotice('MCP 已保存，默认只开放服务器声明为只读的工具');
+      setMcpDraft({ name: '', url: '', token: '', gameMode: false });
+      setNotice(mcpDraft.gameMode ? '游戏 MCP 已保存：只开放只读工具和少量白名单动作' : 'MCP 已保存，默认只开放服务器声明为只读的工具');
       await loadConnections();
     } catch (err) {
       setError(err.message);
@@ -218,11 +219,12 @@ export default function IntegrationSettings({ apiFetch, backend, theme, embedded
                 <strong style={{ display: 'block', fontSize: 12.5 }}>{connection.name}</strong>
                 <small style={{ display: 'block', color: theme.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{connection.url}</small>
               </span>
-              <span style={{ fontSize: 10, color: theme.honeyDeep }}>只读</span>
+              <span style={{ fontSize: 10, color: theme.honeyDeep }}>{connection.config?.game_mode ? '游戏有限操作' : '只读'}</span>
               <input type="checkbox" checked={connection.enabled} onChange={event => patchConnection(connection, { enabled: event.target.checked })} aria-label={`启用 ${connection.name}`} />
             </div>
             <div style={{ display: 'flex', gap: 10, marginTop: 7, fontSize: 10.5 }}>
               <button type="button" onClick={() => testConnection(connection)} disabled={busy} style={{ ...textButton, color: theme.honeyDeep }}>测试并读取工具</button>
+              <button type="button" onClick={() => patchConnection(connection, { config: { ...(connection.config || {}), read_only: true, game_mode: !connection.config?.game_mode } })} disabled={busy} style={{ ...textButton, color: theme.honeyDeep }}>{connection.config?.game_mode ? '关闭游戏操作' : '启用游戏操作'}</button>
               <button type="button" onClick={() => removeConnection(connection)} disabled={busy} style={{ ...textButton, color: theme.muted, marginLeft: 'auto' }}>删除</button>
             </div>
           </div>
@@ -234,6 +236,10 @@ export default function IntegrationSettings({ apiFetch, backend, theme, embedded
         <input aria-label="MCP 名称" value={mcpDraft.name} onChange={event => setMcpDraft(value => ({ ...value, name: event.target.value }))} placeholder="名称，例如：Tavily MCP" style={field} />
         <input aria-label="MCP 地址" value={mcpDraft.url} onChange={event => setMcpDraft(value => ({ ...value, url: event.target.value }))} placeholder="https://example.com/mcp" inputMode="url" style={field} />
         <input aria-label="MCP Bearer Token" type="password" value={mcpDraft.token} onChange={event => setMcpDraft(value => ({ ...value, token: event.target.value }))} placeholder="Bearer Token（没有则留空）" autoComplete="new-password" style={field} />
+        <label style={{ display: 'flex', alignItems: 'flex-start', gap: 7, fontSize: 10.5, color: theme.muted, lineHeight: 1.5 }}>
+          <input type="checkbox" checked={mcpDraft.gameMode} onChange={event => setMcpDraft(value => ({ ...value, gameMode: event.target.checked }))} />
+          <span><strong style={{ color: theme.text }}>游戏专用有限操作</strong><br />仅允许查看世界，以及加入、移动、耕地、种植、收获、说话和写日记；建造、点火及其他写入仍会被拦截。</span>
+        </label>
         <button type="submit" disabled={busy} style={{ ...softButton, justifySelf: 'end', color: theme.white, background: theme.honey, borderColor: theme.honey }}>{busy ? '保存中…' : '保存 MCP'}</button>
       </form>
 
