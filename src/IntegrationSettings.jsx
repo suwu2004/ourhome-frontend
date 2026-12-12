@@ -23,6 +23,15 @@ function detectWebProvider(connection) {
   return `${connection?.name || ''} ${connection?.url || ''}`.toLowerCase().includes('linkup') ? 'linkup' : 'tavily';
 }
 
+function supportsAgentInceptionUrl(value) {
+  try {
+    const host = new URL(String(value || '')).hostname.toLowerCase();
+    return host === 'agent-inception.com' || host === 'www.agent-inception.com';
+  } catch {
+    return false;
+  }
+}
+
 function mcpTestNotice(data) {
   const toolCount = Number(data.tool_count) || 0;
   const repairCount = Number(data.schema_repairs) || 0;
@@ -101,6 +110,10 @@ export default function IntegrationSettings({ apiFetch, backend, theme, embedded
     event.preventDefault();
     if (!mcpDraft.name.trim() || !mcpDraft.url.trim()) {
       setError('请填写 MCP 名称和远程地址');
+      return;
+    }
+    if (mcpDraft.gameMode && !supportsAgentInceptionUrl(mcpDraft.url)) {
+      setError('目前只有 Agent Inception 官方世界链接支持游戏操作模式');
       return;
     }
     setBusy(true);
@@ -219,12 +232,12 @@ export default function IntegrationSettings({ apiFetch, backend, theme, embedded
                 <strong style={{ display: 'block', fontSize: 12.5 }}>{connection.name}</strong>
                 <small style={{ display: 'block', color: theme.muted, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{connection.url}</small>
               </span>
-              <span style={{ fontSize: 10, color: theme.honeyDeep }}>{connection.config?.game_mode ? '游戏有限操作' : '只读'}</span>
+              <span style={{ fontSize: 10, color: theme.honeyDeep }}>{connection.config?.game_mode && supportsAgentInceptionUrl(connection.url) ? 'Agent Inception' : '只读'}</span>
               <input type="checkbox" checked={connection.enabled} onChange={event => patchConnection(connection, { enabled: event.target.checked })} aria-label={`启用 ${connection.name}`} />
             </div>
             <div style={{ display: 'flex', gap: 10, marginTop: 7, fontSize: 10.5 }}>
               <button type="button" onClick={() => testConnection(connection)} disabled={busy} style={{ ...textButton, color: theme.honeyDeep }}>测试并读取工具</button>
-              <button type="button" onClick={() => patchConnection(connection, { config: { ...(connection.config || {}), read_only: true, game_mode: !connection.config?.game_mode } })} disabled={busy} style={{ ...textButton, color: theme.honeyDeep }}>{connection.config?.game_mode ? '关闭游戏操作' : '启用游戏操作'}</button>
+              {supportsAgentInceptionUrl(connection.url) && <button type="button" onClick={() => patchConnection(connection, { config: { ...(connection.config || {}), read_only: true, game_mode: !connection.config?.game_mode } })} disabled={busy} style={{ ...textButton, color: theme.honeyDeep }}>{connection.config?.game_mode ? '关闭游戏操作' : '启用游戏操作'}</button>}
               <button type="button" onClick={() => removeConnection(connection)} disabled={busy} style={{ ...textButton, color: theme.muted, marginLeft: 'auto' }}>删除</button>
             </div>
           </div>
@@ -238,7 +251,7 @@ export default function IntegrationSettings({ apiFetch, backend, theme, embedded
         <input aria-label="MCP Bearer Token" type="password" value={mcpDraft.token} onChange={event => setMcpDraft(value => ({ ...value, token: event.target.value }))} placeholder="Bearer Token（没有则留空）" autoComplete="new-password" style={field} />
         <label style={{ display: 'flex', alignItems: 'flex-start', gap: 7, fontSize: 10.5, color: theme.muted, lineHeight: 1.5 }}>
           <input type="checkbox" checked={mcpDraft.gameMode} onChange={event => setMcpDraft(value => ({ ...value, gameMode: event.target.checked }))} />
-          <span><strong style={{ color: theme.text }}>游戏专用有限操作</strong><br />仅允许查看世界，以及加入、移动、耕地、种植、收获、说话和写日记；建造、点火及其他写入仍会被拦截。</span>
+          <span><strong style={{ color: theme.text }}>Agent Inception 游戏模式</strong><br />仅允许查看世界，以及加入、移动、耕地、种植、收获、说话和写日记；建造、点火及其他写入仍会被拦截。官方世界链接本身是访问凭证，请勿公开分享。</span>
         </label>
         <button type="submit" disabled={busy} style={{ ...softButton, justifySelf: 'end', color: theme.white, background: theme.honey, borderColor: theme.honey }}>{busy ? '保存中…' : '保存 MCP'}</button>
       </form>
