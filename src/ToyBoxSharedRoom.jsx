@@ -3,6 +3,7 @@ import { apiFetch, BACKEND } from './api.js';
 import { useTheme } from './ThemeContext.jsx';
 import './ToyBoxRoom.css';
 import './ToyBoxSocial.css';
+import ToyBoxFarm from './ToyBoxFarm.jsx';
 
 const SESSION_KEY = 'ourhome_session_id';
 const HARMONY_STORE = 'ourhome_toybox_harmony_v1';
@@ -121,6 +122,7 @@ const GAME_META = {
   harmony: { icon: '💌', title: '默契大考验', note: '答案先锁住，再一起揭晓' },
   drawing: { icon: '🎨', title: '你画我猜', note: '你画，陆泽真的看图来猜' },
   secret: { icon: '🔐', title: '暗号猜猜', note: '随机题材，不被固定词库绑住' },
+  farm: { icon: '🌱', title: '陆泽的小农场', note: '他有空就自己种菜、浇水和收获' },
 };
 
 function harmonyChoiceText(run, choice) {
@@ -812,14 +814,14 @@ export default function ToyBoxSharedRoom({ onClose }) {
         <button className="toybox-log-button" type="button" onClick={() => { ledger.refreshHistory(); setHistoryOpen(true); }} aria-label="游戏记录">⌇</button>
       </header>
 
-      <section className="toy-budget-panel">
+      {activeGame !== 'farm' && <section className="toy-budget-panel">
         <div><small>💰 省钱模型 · 只管小游戏</small><b>{modelsLoading ? '正在挑最省的一只……' : model || '还没选到'}</b></div>
         <select value={model} disabled={modelsLoading} onChange={event => { setModel(event.target.value); writeString(MODEL_STORE, event.target.value); }}>
           {models.map(item => <option value={item} key={item}>{item}</option>)}
         </select>
         <p>默契 10 题 / 暗号 12 局 / 画题 12 道共用一次调用；只有点「让陆泽猜」才额外看图一次。</p>
         {modelsError && <em>{modelsError}</em>}
-      </section>
+      </section>}
 
       {invitation && (!acceptedRun || acceptedRun.id !== invitation.id) && (
         <section className="toy-invite-banner">
@@ -842,6 +844,7 @@ export default function ToyBoxSharedRoom({ onClose }) {
       {activeGame === 'harmony' && <HarmonyGame model={model} modelReady={modelReady} ledger={ledger} initialRun={acceptedRun?.game === 'harmony' ? acceptedRun : null} consumeInitialRun={consumeInitialRun} />}
       {activeGame === 'drawing' && <DrawingGame model={model} modelReady={modelReady} ledger={ledger} initialRun={acceptedRun?.game === 'drawing' ? acceptedRun : null} consumeInitialRun={consumeInitialRun} />}
       {activeGame === 'secret' && <SecretGame model={model} modelReady={modelReady} ledger={ledger} initialRun={acceptedRun?.game === 'secret' ? acceptedRun : null} consumeInitialRun={consumeInitialRun} />}
+      {activeGame === 'farm' && <ToyBoxFarm />}
 
       <div className="toybox-floating-actions">
         <button type="button" onClick={() => { ledger.refreshHistory(); setHistoryOpen(true); }}>📖<span>记录</span></button>
