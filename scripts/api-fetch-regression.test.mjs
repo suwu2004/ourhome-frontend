@@ -186,6 +186,36 @@ test('transient GET failure is retried exactly once', async () => {
   assert.deepEqual(await response.json(), []);
 });
 
+test('a retryable Vercel 503 safely probes direct Render for GET reads', async () => {
+  const fresh = await import(`../src/api.js?route-503-fallback=${Date.now()}`);
+  storage.set('ourhome_token', 'test-token');
+  fresh.clearOurHomePrivateCache();
+
+  const urls = [];
+  globalThis.fetch = async url => {
+    urls.push(String(url));
+    if (urls.length <= 2) {
+      return new Response('{"error":"upstream unavailable"}', {
+        status: 503,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return new Response('[{"id":"memo-fresh"}]', {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  const response = await fresh.apiFetch('/api/home-memos');
+  assert.equal(response.status, 200);
+  assert.equal(urls.length, 3, 'two same-origin attempts should be followed by one direct Render probe');
+  assert.equal(urls[0], '/api/home-memos');
+  assert.equal(urls[1], '/api/home-memos');
+  assert.equal(urls[2], `${fresh.DIRECT_BACKEND}/home-memos`);
+  assert.equal(fresh.getApiRouteState().mode, 'direct-backend');
+  assert.equal(fresh.getCloudSyncState().state, 'online');
+});
+
 test('full household reads fall back to the device copy after the cloud goes away', async () => {
   let calls = 0;
   globalThis.fetch = async () => {
