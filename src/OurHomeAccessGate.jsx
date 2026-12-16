@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { BACKEND, TOKEN_KEY, clearOurHomePrivateCache } from './api.js';
+import { BACKEND, DIRECT_BACKEND, TOKEN_KEY, clearOurHomePrivateCache } from './api.js';
+import { fetchLoginWithFallback } from './loginRouteFallback.js';
 import { useTheme } from './ThemeContext.jsx';
 
 export function useOurHomeAccess() {
@@ -30,10 +31,12 @@ export default function OurHomeAccessGate({ onUnlocked }) {
     setLoading(true);
     setError('');
     try {
-      const response = await fetch(`${BACKEND}/login`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: value }),
+      // Login only mints a stateless token. Unlike data mutations, a gateway /
+      // transport failure can safely use the direct backend route once.
+      const response = await fetchLoginWithFallback({
+        primaryUrl: `${BACKEND}/login`,
+        alternateUrl: `${DIRECT_BACKEND}/login`,
+        password: value,
       });
       const data = await response.json().catch(() => ({}));
       if (!response.ok || !data.token) throw new Error(data.error || '密码不对，再试试');
