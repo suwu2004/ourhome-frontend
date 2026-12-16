@@ -34,7 +34,8 @@ async function probe(target) {
         ? 'HTTP 已响应，但响应不是可识别的 JSON 健康数据'
         : 'HTTP 已响应，但 JSON 中没有 ok:true';
     } else {
-      error = 'HTTP ' + response.status;
+      state = 'http-error';
+      error = '服务器已响应，但返回 HTTP ' + response.status;
     }
     return {
       id: target.id, label: target.label, state, status: response.status,
@@ -56,6 +57,7 @@ async function probe(target) {
 function stateLabel(item) {
   if (item.state === 'healthy') return '健康接口正常';
   if (item.state === 'http-reachable') return 'HTTP 可达，健康响应异常';
+  if (item.state === 'http-error') return 'HTTP 已响应，状态异常';
   return '网络未连通';
 }
 
