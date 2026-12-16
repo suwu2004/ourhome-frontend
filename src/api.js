@@ -457,7 +457,7 @@ async function fetchWithSafeReadRetry(url, options, headers) {
 async function fetchAlternateRead(logicalUrl, options, headers) {
   const alternateBase = alternateBackendBase();
   const alternateUrl = backendUrl(logicalUrl, alternateBase);
-  const response = await fetchWithSafeReadRetry(alternateUrl, options, headers);
+  const response = await fetchWithReadTimeout(alternateUrl, options, headers);
   if (!ROUTE_FALLBACK_STATUS.has(response.status)) {
     useBackend(alternateBase, 'safe-read-fallback');
   }
