@@ -5,8 +5,8 @@ import { BACKEND, DIRECT_BACKEND } from './api.js';
 // inside Capacitor can resolve against the local WebView origin and return the
 // cached app shell with HTTP 200 instead of ever reaching Vercel.
 const TARGETS = [
-  { id: 'vercel', label: 'Vercel 主线路', url: `${BACKEND.replace(/\\/$/, '')}/health` },
-  { id: 'render', label: 'Render 备用线路', url: `${DIRECT_BACKEND.replace(/\\/$/, '')}/health` },
+  { id: 'vercel', label: 'Vercel 主线路', url: `${BACKEND.replace(/\/$/, '')}/health` },
+  { id: 'render', label: 'Render 备用线路', url: `${DIRECT_BACKEND.replace(/\/$/, '')}/health` },
 ];
 
 function safeTargetUrl(value) {
