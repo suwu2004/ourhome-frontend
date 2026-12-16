@@ -1,9 +1,22 @@
 import { useState } from 'react';
+import { BACKEND, DIRECT_BACKEND } from './api.js';
 
+// Use the same configured origins as real API traffic. A relative /api URL
+// inside Capacitor can resolve against the local WebView origin and return the
+// cached app shell with HTTP 200 instead of ever reaching Vercel.
 const TARGETS = [
-  { id: 'vercel', label: 'Vercel 主线路', url: '/api/health' },
-  { id: 'render', label: 'Render 备用线路', url: 'https://ourhome-backend.onrender.com/health' },
+  { id: 'vercel', label: 'Vercel 主线路', url: `${BACKEND.replace(/\/$/, '')}/health` },
+  { id: 'render', label: 'Render 备用线路', url: `${DIRECT_BACKEND.replace(/\/$/, '')}/health` },
 ];
+
+function safeTargetUrl(value) {
+  try {
+    const url = new URL(value, globalThis.location?.href);
+    return `${url.origin}${url.pathname}`;
+  } catch {
+    return String(value || '').split('?')[0];
+  }
+}
 
 async function probe(target) {
   const startedAt = performance.now();
@@ -38,13 +51,13 @@ async function probe(target) {
       error = '服务器已响应，但返回 HTTP ' + response.status;
     }
     return {
-      id: target.id, label: target.label, state, status: response.status,
+      id: target.id, label: target.label, targetUrl: safeTargetUrl(target.url), state, status: response.status,
       elapsedMs, contentType, bodyOk: typeof body?.ok === 'boolean' ? body.ok : null,
       bodyKeys, error,
     };
   } catch (error) {
     return {
-      id: target.id, label: target.label, state: 'unreachable', status: null,
+      id: target.id, label: target.label, targetUrl: safeTargetUrl(target.url), state: 'unreachable', status: null,
       elapsedMs: Math.round(performance.now() - startedAt), contentType: '',
       bodyOk: null, bodyKeys: [],
       error: error?.name === 'AbortError' ? '请求超时（8 秒）' : String(error?.message || error || '网络请求失败').slice(0, 120),
@@ -79,6 +92,7 @@ export default function NetworkDiagnostics({ theme: C }) {
     '平台：' + (/Android/i.test(navigator.userAgent) ? 'Android WebView' : 'Browser'),
     ...results.map(item => [
       item.label + '：' + stateLabel(item),
+      '目标：' + item.targetUrl,
       'HTTP ' + (item.status ?? '-'),
       item.elapsedMs + 'ms',
       'Content-Type：' + (item.contentType || '-'),
@@ -113,7 +127,7 @@ export default function NetworkDiagnostics({ theme: C }) {
             <span style={{ color: item.state === 'healthy' ? C.honeyDeep : C.blushDeep }}>{stateLabel(item)}</span>
           </div>
           <div style={{ marginTop: 5, color: C.muted, fontSize: 10.5 }}>
-            HTTP {item.status ?? '-'} · {item.elapsedMs} ms · {item.contentType || item.error}
+            目标：{item.targetUrl} · HTTP {item.status ?? '-'} · {item.elapsedMs} ms · {item.contentType || item.error}
           </div>
           {item.state !== 'unreachable' && (
             <div style={{ marginTop: 4, color: C.muted, fontSize: 10 }}>
