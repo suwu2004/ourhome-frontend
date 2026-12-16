@@ -216,6 +216,35 @@ test('a retryable Vercel 503 safely probes direct Render for GET reads', async (
   assert.equal(fresh.getCloudSyncState().state, 'online');
 });
 
+test('retryable Vercel HTTP 500 safely probes direct Render for GET reads', async () => {
+  const fresh = await import(`../src/api.js?route-500-fallback=${Date.now()}`);
+  storage.set('ourhome_token', 'test-token');
+  fresh.clearOurHomePrivateCache();
+
+  const urls = [];
+  globalThis.fetch = async url => {
+    urls.push(String(url));
+    if (urls.length <= 2) {
+      return new Response('{"error":"temporary relay failure"}', {
+        status: 500,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    return new Response('[{"id":"memo-from-render"}]', {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  const response = await fresh.apiFetch('/api/home-memos');
+  assert.equal(response.status, 200);
+  assert.equal(urls.length, 3, 'two Vercel attempts should be followed by one direct Render probe');
+  assert.equal(urls[0], '/api/home-memos');
+  assert.equal(urls[1], '/api/home-memos');
+  assert.equal(urls[2], `${fresh.DIRECT_BACKEND}/home-memos`);
+  assert.equal(fresh.getApiRouteState().mode, 'direct-backend');
+});
+
 test('full household reads fall back to the device copy after the cloud goes away', async () => {
   let calls = 0;
   globalThis.fetch = async () => {

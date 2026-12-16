@@ -19,7 +19,9 @@ export const TOKEN_KEY = 'ourhome_token';
 
 const RETRYABLE_READ_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
 const CLOUD_CACHE_FALLBACK_STATUS = new Set([402, ...RETRYABLE_READ_STATUS]);
-const ROUTE_FALLBACK_STATUS = new Set([502, 503, 504]);
+// Safe GETs may bypass a failing Vercel relay for transient gateway, timeout,
+// overload, or rate-limit responses. 402 quota responses are deliberately excluded.
+const ROUTE_FALLBACK_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
 const READ_RETRY_DELAY_MS = 280;
 const READ_REQUEST_TIMEOUT_MS = 12_000;
 const CACHE_WRITE_MAX_WAIT_MS = 250;
