@@ -80,6 +80,6 @@ test('login reports a clear connection error when both routes are unreachable', 
       password: 'secret',
       fetchImpl: async () => { throw new TypeError('network unavailable'); },
     }),
-    error => error.code === 'OURHOME_LOGIN_NETWORK_UNAVAILABLE' && /两条线路都无法连接/.test(error.message),
+    error => error.code === 'OURHOME_LOGIN_NETWORK_UNAVAILABLE' && /主线路和备用线路都无法连接/.test(error.message),
   );
 });
