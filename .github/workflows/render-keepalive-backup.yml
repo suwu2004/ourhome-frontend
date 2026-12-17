@@ -3,8 +3,8 @@ name: Backup OurHome Render keepalive
 on:
   schedule:
     # Offset by five minutes from the backend repository's keepalive job.
-    # This provides an independent second scheduler and keeps both free Render
-    # services warm throughout the day and night.
+    # This provides an independent second scheduler for the primary backend.
+    # The secondary relay is checked only by manual workflow_dispatch runs.
     - cron: "8,18,28,38,48,58 * * * *"
   workflow_dispatch:
 
