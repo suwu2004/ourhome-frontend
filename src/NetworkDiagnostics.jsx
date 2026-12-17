@@ -67,6 +67,29 @@ async function probe(target) {
   }
 }
 
+
+async function probeOpaqueTransport(target) {
+  const startedAt = performance.now();
+  const controller = new AbortController();
+  const timeout = window.setTimeout(() => controller.abort(), 8000);
+  try {
+    const response = await fetch(target.url, {
+      method: 'GET', mode: 'no-cors', cache: 'no-store',
+      credentials: 'omit', signal: controller.signal,
+    });
+    return { state: 'transport-reached', responseType: response.type, elapsedMs: Math.round(performance.now() - startedAt), errorName: '', error: '' };
+  } catch (error) {
+    return {
+      state: 'transport-failed', responseType: '',
+      elapsedMs: Math.round(performance.now() - startedAt),
+      errorName: String(error?.name || 'Error').slice(0, 40),
+      error: error?.name === 'AbortError' ? '请求超时（8 秒）' : String(error?.message || error || '网络请求失败').slice(0, 120),
+    };
+  } finally {
+    window.clearTimeout(timeout);
+  }
+}
+
 function stateLabel(item) {
   if (item.state === 'healthy') return '健康接口正常';
   if (item.state === 'http-reachable') return 'HTTP 可达，健康响应异常';
@@ -76,7 +99,7 @@ function stateLabel(item) {
 
 export default function NetworkDiagnostics({ theme: C }) {
   const [busy, setBusy] = useState(false);
-  const [results, setResults] = useState([]);
+  const [results, setResults] = useState([]);\n  const [transportResult, setTransportResult] = useState(null);
   const [checkedAt, setCheckedAt] = useState('');
   const [copyNotice, setCopyNotice] = useState('');
   const run = async () => {
@@ -100,7 +123,7 @@ export default function NetworkDiagnostics({ theme: C }) {
       'JSON keys：' + (item.bodyKeys.join(',') || '-'),
       item.error,
     ].filter(Boolean).join('；')),
-  ].join('\n');
+    ...(transportResult ? ['Render 无 CORS 传输探测：' + (transportResult.state === 'transport-reached' ? '请求已完成（opaque response）' : '传输未完成'), '响应类型：' + (transportResult.responseType || '-'), transportResult.elapsedMs + 'ms', transportResult.errorName ? '错误类型：' + transportResult.errorName : '', transportResult.error].filter(Boolean) : []),\n  ].join('\n');
   const copy = async () => {
     try {
       if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(report);
