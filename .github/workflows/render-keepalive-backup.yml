@@ -1,0 +1,44 @@
+name: Backup OurHome Render keepalive
+
+on:
+  schedule:
+    # Offset by five minutes from the backend repository's keepalive job.
+    # This provides an independent second scheduler and keeps both free Render
+    # services warm throughout the day and night.
+    - cron: "8,18,28,38,48,58 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: ourhome-render-keepalive-backup
+  cancel-in-progress: true
+
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify the primary backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          body="$(mktemp)"
+          trap 'rm -f "$body"' EXIT
+          stats="$(curl --fail --silent --show-error --location \
+            --max-time 80 --retry 2 --retry-delay 3 --retry-all-errors \
+            --output "$body" --write-out 'HTTP %{http_code}, %{time_total}s' \
+            https://ourhome-backend.onrender.com/health)"
+          node -e 'const fs=require("node:fs"); const v=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); if(v.ok!==true || v.service!=="ourhome-backend") process.exit(1);' "$body"
+          echo "Primary backend healthy: $stats"
+
+      - name: Verify the independent relay and upstream backend
+        shell: bash
+        run: |
+          set -euo pipefail
+          body="$(mktemp)"
+          trap 'rm -f "$body"' EXIT
+          stats="$(curl --fail --silent --show-error --location \
+            --max-time 80 --retry 2 --retry-delay 3 --retry-all-errors \
+            --output "$body" --write-out 'HTTP %{http_code}, %{time_total}s' \
+            https://ourhome-network-relay.onrender.com/api/health)"
+          node -e 'const fs=require("node:fs"); const v=JSON.parse(fs.readFileSync(process.argv[1],"utf8")); if(v.ok!==true || v.service!=="ourhome-backend") process.exit(1);' "$body"
+          echo "Relay and upstream healthy: $stats"
