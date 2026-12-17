@@ -1,4 +1,4 @@
-# CI trigger: build the signed Android 1.0.6 release with the verified custom API host.
+# CI trigger: build the signed Android 1.0.7 release with the restored default API routes.
 name: Android APK
 
 on:
