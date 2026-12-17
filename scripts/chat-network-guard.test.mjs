@@ -45,10 +45,11 @@ globalThis.fetch = async (input, init = {}) => {
   }
   if (method === 'GET' && /\/api\/sessions\/22\/messages$/.test(url.pathname)) {
     historyCalls += 1;
-    return new Response(JSON.stringify([
+    const rows = [
       { id: 77, session_id: 22, role: 'user', content: historyMessage, attachment_url: null, created_at: new Date().toISOString() },
       { id: 78, session_id: 22, role: 'assistant', content: 'recovered reply', reasoning_content: historyReasoning, requested_model: 'model-a', model_name: 'model-a', input_tokens: 10, output_tokens: 20, created_at: new Date(Date.now() + 10).toISOString() },
-    ]), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    ];
+    return new Response(JSON.stringify({ messages: rows, hasMore: true, nextBefore: 'older-page' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }
   throw new Error(`unexpected fetch ${method} ${url}`);
 };
@@ -90,6 +91,16 @@ test('two concurrent copies of one Chat send produce one POST', async () => {
   assert.equal(postCalls, 1);
   assert.deepEqual(leftBody, rightBody);
   assert.equal(leftBody.reply, 'only once');
+});
+
+test('recovery history requests are bounded to the newest 500 messages', () => {
+  const info = guardTest.chatRequestInfo('https://ourhome.example/api/chat', {
+    method: 'POST',
+    body: JSON.stringify({ session_id: 22, message: 'bounded recovery', model: 'model-a' }),
+  });
+  const sameRoute = new URL(guardTest.sameRouteHistoryUrl(info));
+  assert.equal(sameRoute.pathname, '/api/sessions/22/messages');
+  assert.equal(sameRoute.searchParams.get('limit'), '500');
 });
 
 test('a lost Chat response is recovered with GET only and never POSTed twice', async () => {
