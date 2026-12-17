@@ -165,11 +165,17 @@ function sameRouteHistoryUrl(info) {
   const path = info.url.pathname.startsWith('/api/')
     ? `/api/sessions/${encodeURIComponent(info.logical.session_id)}/messages`
     : `/sessions/${encodeURIComponent(info.logical.session_id)}/messages`;
-  return new URL(path, info.url.origin).toString();
+  const url = new URL(path, info.url.origin);
+  // Recovery only needs the newest messages around the interrupted turn.
+  // Omitting this limit made the backend read the entire conversation (sometimes 14k+ rows).
+  url.searchParams.set('limit', '500');
+  return url.toString();
 }
 
 function directHistoryUrl(info) {
-  return `${DIRECT_BACKEND}/sessions/${encodeURIComponent(info.logical.session_id)}/messages`;
+  const url = new URL(`${DIRECT_BACKEND}/sessions/${encodeURIComponent(info.logical.session_id)}/messages`);
+  url.searchParams.set('limit', '500');
+  return url.toString();
 }
 
 async function fetchJsonWithTimeout(url, headers) {
@@ -183,7 +189,11 @@ async function fetchJsonWithTimeout(url, headers) {
       signal: controller.signal,
     });
     if (!response.ok) throw new Error(`history HTTP ${response.status}`);
-    return await response.json();
+    const payload = await response.json();
+    // Current paged backend returns { messages, hasMore, nextBefore }.
+    // Accept the legacy array shape too for rolling deployments.
+    if (Array.isArray(payload)) return payload;
+    return Array.isArray(payload?.messages) ? payload.messages : [];
   } finally {
     clearTimeout(timer);
   }
