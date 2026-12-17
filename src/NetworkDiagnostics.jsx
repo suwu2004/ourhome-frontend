@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { BACKEND, DIRECT_BACKEND } from './api.js';
+import { Capacitor, CapacitorHttp } from '@capacitor/core';
 
 // Use the same configured origins as real API traffic. A relative /api URL
 // inside Capacitor can resolve against the local WebView origin and return the
@@ -90,6 +91,43 @@ async function probeOpaqueTransport(target) {
   }
 }
 
+
+async function probeNativeTransport(target) {
+  if (!Capacitor.isNativePlatform()) return null;
+  const startedAt = performance.now();
+  try {
+    const separator = target.url.includes('?') ? '&' : '?';
+    const response = await CapacitorHttp.get({
+      url: target.url + separator + 'ourhome_probe=' + Date.now(),
+      headers: { Accept: 'application/json' },
+      connectTimeout: 8000,
+      readTimeout: 8000,
+    });
+    let body = response?.data ?? null;
+    if (typeof body === 'string') {
+      try { body = body ? JSON.parse(body) : null; } catch { body = null; }
+    }
+    const status = Number(response?.status) || 0;
+    return {
+      state: status >= 200 && status < 300 ? 'native-reached' : 'native-http-error',
+      status,
+      bodyOk: typeof body?.ok === 'boolean' ? body.ok : null,
+      elapsedMs: Math.round(performance.now() - startedAt),
+      errorName: '',
+      error: status >= 200 && status < 300 ? '' : '原生 HTTP 返回状态 ' + status,
+    };
+  } catch (error) {
+    return {
+      state: 'native-failed',
+      status: null,
+      bodyOk: null,
+      elapsedMs: Math.round(performance.now() - startedAt),
+      errorName: String(error?.code || error?.name || 'Error').slice(0, 60),
+      error: String(error?.message || error || '原生 HTTP 请求失败').slice(0, 120),
+    };
+  }
+}
+
 function stateLabel(item) {
   if (item.state === 'healthy') return '健康接口正常';
   if (item.state === 'http-reachable') return 'HTTP 可达，健康响应异常';
@@ -101,17 +139,21 @@ export default function NetworkDiagnostics({ theme: C }) {
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState([]);
   const [transportResult, setTransportResult] = useState(null);
+  const [nativeResult, setNativeResult] = useState(null);
   const [checkedAt, setCheckedAt] = useState('');
   const [copyNotice, setCopyNotice] = useState('');
   const run = async () => {
     if (busy) return;
     setBusy(true); setCopyNotice('');
-    const [next, transport] = await Promise.all([
+    const [next, transport, native] = await Promise.all([
       Promise.all(TARGETS.map(probe)),
       probeOpaqueTransport(TARGETS.find(item => item.id === 'render')),
+      probeNativeTransport(TARGETS.find(item => item.id === 'render')),
     ]);
     setResults(next);
-    setTransportResult(transport); setCheckedAt(new Date().toLocaleString()); setBusy(false);
+    setTransportResult(transport);
+    setNativeResult(native);
+    setCheckedAt(new Date().toLocaleString()); setBusy(false);
   };
   const report = [
     'OurHome 网络诊断',
@@ -129,6 +171,7 @@ export default function NetworkDiagnostics({ theme: C }) {
       item.error,
     ].filter(Boolean).join('；')),
     ...(transportResult ? ['Render 无 CORS 传输探测：' + (transportResult.state === 'transport-reached' ? '请求已完成（opaque response）' : '传输未完成'), '响应类型：' + (transportResult.responseType || '-'), transportResult.elapsedMs + 'ms', transportResult.errorName ? '错误类型：' + transportResult.errorName : '', transportResult.error].filter(Boolean) : []),
+    ...(nativeResult ? ['Render 原生 HTTP 探测：' + (nativeResult.state === 'native-reached' ? '原生网络请求成功' : nativeResult.state === 'native-http-error' ? '原生网络已连通但 HTTP 状态异常' : '原生网络请求失败'), 'HTTP ' + (nativeResult.status ?? '-'), 'JSON ok：' + (nativeResult.bodyOk === null ? '未识别' : String(nativeResult.bodyOk)), nativeResult.elapsedMs + 'ms', nativeResult.errorName ? '错误类型：' + nativeResult.errorName : '', nativeResult.error].filter(Boolean) : []),
   ].join('\n');
   const copy = async () => {
     try {
@@ -171,6 +214,16 @@ export default function NetworkDiagnostics({ theme: C }) {
           <div style={{ color: C.text, fontSize: 12, fontWeight: 650 }}>Render 传输层探测（no-cors）</div>
           <div style={{ marginTop: 5, color: C.muted, fontSize: 10.5 }}>{transportResult.state === 'transport-reached' ? '请求已完成；opaque response 不暴露 HTTP 状态或响应正文' : '请求未完成'} · {transportResult.elapsedMs} ms</div>
           {transportResult.error && <div style={{ marginTop: 4, color: C.blushDeep, fontSize: 10 }}>{transportResult.errorName}: {transportResult.error}</div>}
+        </div>
+      )}
+      {nativeResult && (
+        <div style={{ padding: 10, border: '1px solid ' + C.border, borderRadius: 11, background: C.cream }}>
+          <div style={{ color: C.text, fontSize: 12, fontWeight: 650 }}>Render 原生 HTTP 探测（绕过 WebView fetch）</div>
+          <div style={{ marginTop: 5, color: C.muted, fontSize: 10.5 }}>
+            {nativeResult.state === 'native-reached' ? 'Android 原生网络请求成功' : nativeResult.state === 'native-http-error' ? '原生网络已连通，但 HTTP 状态异常' : 'Android 原生网络请求失败'}
+            {' · HTTP ' + (nativeResult.status ?? '-') + ' · ' + nativeResult.elapsedMs + ' ms'}
+          </div>
+          {nativeResult.error && <div style={{ marginTop: 4, color: C.blushDeep, fontSize: 10 }}>{nativeResult.errorName}: {nativeResult.error}</div>}
         </div>
       )}
       {checkedAt && <>
