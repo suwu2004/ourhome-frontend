@@ -105,8 +105,12 @@ export default function NetworkDiagnostics({ theme: C }) {
   const run = async () => {
     if (busy) return;
     setBusy(true); setCopyNotice('');
-    const next = await Promise.all(TARGETS.map(probe));
-    setResults(next); setCheckedAt(new Date().toLocaleString()); setBusy(false);
+    const [next, transport] = await Promise.all([
+      Promise.all(TARGETS.map(probe)),
+      probeOpaqueTransport(TARGETS.find(item => item.id === 'render')),
+    ]);
+    setResults(next);
+    setTransportResult(transport); setCheckedAt(new Date().toLocaleString()); setBusy(false);
   };
   const report = [
     'OurHome 网络诊断',
@@ -160,6 +164,13 @@ export default function NetworkDiagnostics({ theme: C }) {
           {item.error && <div style={{ marginTop: 4, color: C.blushDeep, fontSize: 10 }}>{item.error}</div>}
         </div>
       ))}
+      {transportResult && (
+        <div style={{ padding: 10, border: '1px solid ' + C.border, borderRadius: 11, background: C.cream }}>
+          <div style={{ color: C.text, fontSize: 12, fontWeight: 650 }}>Render 传输层探测（no-cors）</div>
+          <div style={{ marginTop: 5, color: C.muted, fontSize: 10.5 }}>{transportResult.state === 'transport-reached' ? '请求已完成；opaque response 不暴露 HTTP 状态或响应正文' : '请求未完成'} · {transportResult.elapsedMs} ms</div>
+          {transportResult.error && <div style={{ marginTop: 4, color: C.blushDeep, fontSize: 10 }}>{transportResult.errorName}: {transportResult.error}</div>}
+        </div>
+      )}
       {checkedAt && <>
         <div style={{ color: C.mutedLight, fontSize: 9.5 }}>检测时间：{checkedAt} · 网络在线标记：{String(navigator.onLine)}</div>
         <button type='button' onClick={copy} style={{ padding: '9px 12px', border: '1px solid ' + C.border, borderRadius: 10, color: C.honeyDeep, background: C.white, fontSize: 11.5 }}>复制诊断结果</button>
