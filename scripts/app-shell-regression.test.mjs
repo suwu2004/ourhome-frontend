@@ -12,7 +12,7 @@ const [gradle, appUpdate, installSettings, androidManifest, updaterPlugin, mainA
   readFile(new URL('../.github/workflows/android-apk.yml', import.meta.url), 'utf8'),
 ]);
 
-test('native releases expose build identity and the current 1.0.5 updater build', () => {
+test('native releases expose build identity and the current 1.0.7 updater build', () => {
   assert.match(gradle, /OURHOME_VERSION_CODE/);
   assert.match(gradle, /OURHOME_VERSION_NAME/);
   assert.match(gradle, /\?: "5"/);
