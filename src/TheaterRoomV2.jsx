@@ -94,6 +94,17 @@ function makeBookDraft(title = '未命名小剧本') {
   return { title, settings: { ...emptySettings } };
 }
 
+function normalizeDraftSettings(value = {}) {
+  const minimum = Number(value.min_reply_chars);
+  return {
+    ...emptySettings,
+    ...value,
+    worldbook_only: Boolean(value.worldbook_only),
+    chat_background_mode: value.chat_background_mode || 'main',
+    min_reply_chars: Number.isFinite(minimum) ? Math.min(THEATER_MIN_REPLY_MAX, Math.max(0, Math.round(minimum))) : 120,
+  };
+}
+
 function parseTheaterImport(rawText) {
   const parsed = parseTheaterImportSections(rawText);
   const draft = makeBookDraft(parsed.title);
