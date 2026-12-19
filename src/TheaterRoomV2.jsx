@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch, BACKEND } from './api.js';
 import { MessageActionSheet } from './MessageActionSheet.jsx';
 import { Stars } from './ChatDecorations.jsx';
+import { parseTheaterImportSections } from './theaterImport.js';
 import './TheaterShelfPolish.css';
 
 const THEATER_MIN_REPLY_MAX = 4000;
@@ -21,14 +22,6 @@ const emptySettings = {
 };
 
 const importStarter = `剧场名：\n\n世界观：\n\n人设 / 角色关系：\n\n禁区 / 写作规则：\n`;
-const theaterImportSections = [
-  ['title', /^(?:#+\s*)?(?:剧场名|小剧场名|书名|标题|世界名|世界名称)\s*[：:]\s*(.*)$/i],
-  ['premise', /^(?:#+\s*)?(?:世界观|背景|剧情设定|故事设定|世界设定|故事背景|设定)\s*[：:]?\s*(.*)$/i],
-  ['characters', /^(?:#+\s*)?(?:人设|人物设定|角色卡|角色|角色关系|关系|人物关系|cp|主角)\s*[：:]?\s*(.*)$/i],
-  ['rules', /^(?:#+\s*)?(?:禁区|避雷|规则|写作规则|注意事项|不能|不要|防ooc|防 OOC|ooc)\s*[：:]?\s*(.*)$/i],
-  ['user_name', /^(?:#+\s*)?(?:我的名字|我的昵称|玩家名|用户名|主控名|女主名|我在这里叫)\s*[：:]\s*(.*)$/i],
-  ['assistant_name', /^(?:#+\s*)?(?:对方名字|对方昵称|剧场称呼|小剧场称呼|男主名|对手戏名字|他在这里叫)\s*[：:]\s*(.*)$/i],
-];
 const chatBackgroundOptions = [
   ['main', '跟随陆泽 chat'],
   ['paper', '清透纸页'],
@@ -101,12 +94,6 @@ function makeBookDraft(title = '未命名小剧本') {
   return { title, settings: { ...emptySettings } };
 }
 
-function appendSection(target, key, value) {
-  const text = String(value || '').trim();
-  if (!text) return;
-  target[key] = [target[key], text].filter(Boolean).join('\n').trim();
-}
-
 function normalizeDraftSettings(value = {}) {
   const minimum = Number(value.min_reply_chars);
   return {
@@ -119,46 +106,9 @@ function normalizeDraftSettings(value = {}) {
 }
 
 function parseTheaterImport(rawText) {
-  const text = String(rawText || '').replace(/\r\n/g, '\n').trim();
-  const draft = makeBookDraft('导入的小世界');
-  if (!text) return draft;
-  const buckets = { ...emptySettings, worldbook_text: text, worldbook_only: true };
-  let current = 'premise';
-  text.split('\n').forEach(line => {
-    const trimmed = line.trim();
-    const matched = theaterImportSections.find(([, pattern]) => pattern.test(trimmed));
-    if (!matched) {
-      appendSection(buckets, current, line);
-      return;
-    }
-    const [section, pattern] = matched;
-    const inline = trimmed.match(pattern)?.[1]?.trim() || '';
-    if (section === 'title') {
-      if (inline) draft.title = inline.slice(0, 80);
-      current = 'premise';
-    } else if (section === 'user_name' || section === 'assistant_name') {
-      if (inline) buckets[section] = inline.slice(0, 40);
-      current = 'premise';
-    } else {
-      current = section;
-      appendSection(buckets, current, inline);
-    }
-  });
-  const headingTitle = text.match(/^#\s+(.+)$/m)?.[1]?.trim();
-  if (draft.title === '导入的小世界' && headingTitle) draft.title = headingTitle.slice(0, 80);
-  draft.settings = normalizeDraftSettings({
-    premise: buckets.premise.trim(),
-    characters: buckets.characters.trim(),
-    rules: buckets.rules.trim(),
-    worldbook_text: buckets.worldbook_text.trim(),
-    worldbook_only: buckets.worldbook_only,
-    user_name: buckets.user_name.trim(),
-    assistant_name: buckets.assistant_name.trim(),
-  });
-  if (!draft.settings.premise && !draft.settings.characters && !draft.settings.rules) {
-    draft.settings.worldbook_text = text;
-    draft.settings.worldbook_only = true;
-  }
+  const parsed = parseTheaterImportSections(rawText);
+  const draft = makeBookDraft(parsed.title);
+  draft.settings = normalizeDraftSettings({ ...emptySettings, ...parsed.settings });
   return draft;
 }
 
