@@ -39,6 +39,39 @@ function displayDate(value) {
   });
 }
 
+function DailySummaryRow({ summary }) {
+  const highlights = Array.isArray(summary?.highlights)
+    ? summary.highlights.filter(item => String(item || '').trim()).slice(0, 4)
+    : [];
+  const openThreads = Array.isArray(summary?.open_threads)
+    ? summary.open_threads.filter(item => String(item || '').trim()).slice(0, 4)
+    : [];
+
+  return (
+    <div className="memory-history-row">
+      <div className="memory-history-row-head">
+        <strong>{summary?.summary_date || '每日回顾'}</strong>
+        {summary?.mood ? <span>{summary.mood}</span> : null}
+      </div>
+      <div className="memory-history-row-summary">
+        {summary?.summary || '这一天暂时没有生成独立摘要。'}
+      </div>
+      {highlights.length > 0 && (
+        <div className="memory-daily-summary-extra">
+          <strong>当天片段</strong>
+          {highlights.map((item, index) => <div key={`highlight-${index}`}>{item}</div>)}
+        </div>
+      )}
+      {openThreads.length > 0 && (
+        <div className="memory-daily-summary-extra">
+          <strong>留下的话题</strong>
+          {openThreads.map((item, index) => <div key={`thread-${index}`}>{item}</div>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function LayerTab({ tab, active, count, onClick, theme }) {
   return (
     <button
@@ -100,6 +133,7 @@ export function MemoryRoom({
   const [memoryLayer, setMemoryLayer] = useState('core');
   const [workingMemories, setWorkingMemories] = useState([]);
   const [workingHistory, setWorkingHistory] = useState([]);
+  const [workingSummaries, setWorkingSummaries] = useState([]);
   const [workingLoading, setWorkingLoading] = useState(false);
   const [workingError, setWorkingError] = useState('');
   const [workingRefreshKey, setWorkingRefreshKey] = useState(0);
@@ -138,6 +172,7 @@ export function MemoryRoom({
         if (!cancelled) {
           setWorkingMemories(Array.isArray(payload?.openMarks) ? payload.openMarks : []);
           setWorkingHistory(Array.isArray(payload?.historyMarks) ? payload.historyMarks : []);
+          setWorkingSummaries(Array.isArray(payload?.summaries) ? payload.summaries : []);
         }
       })
       .catch(error => {
@@ -165,6 +200,8 @@ export function MemoryRoom({
     () => workingHistory.filter(memory => ['archived', 'expired', 'resolved'].includes(memory.status)),
     [workingHistory],
   );
+  const recentDailySummaries = useMemo(() => workingSummaries.slice(0, 7), [workingSummaries]);
+  const olderDailySummaries = useMemo(() => workingSummaries.slice(7), [workingSummaries]);
 
   const selectedPersistentMemories = memoryLayer === 'core' ? coreMemories : episodicMemories;
   const selectedTab = MEMORY_LAYER_TABS.find(tab => tab.key === memoryLayer) || MEMORY_LAYER_TABS[0];
@@ -287,6 +324,25 @@ export function MemoryRoom({
             <>
               {workingLoading && <div style={{ textAlign: 'center', fontSize: 12, color: C.muted, padding: '20px 0' }}>整理近期记忆中…</div>}
               {!workingLoading && workingError && <div style={{ fontSize: 11.5, lineHeight: 1.6, color: C.blushDeep, padding: '10px 0' }}>{workingError}</div>}
+              {!workingLoading && !workingError && workingSummaries.length > 0 && (
+                <div style={{ margin: '8px 0 16px' }}>
+                  <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 8, marginBottom: 4 }}>
+                    <strong style={{ fontSize: 12, color: C.honeyDeep }}>每日摘要</strong>
+                    <span style={{ fontSize: 9.5, color: C.mutedLight }}>{workingSummaries.length} 天回顾 · 最近 7 天展开</span>
+                  </div>
+                  {recentDailySummaries.map((summary, idx) => (
+                    <DailySummaryRow key={summary.summary_date || idx} summary={summary} />
+                  ))}
+                  {olderDailySummaries.length > 0 && (
+                    <details className="memory-history-disclosure">
+                      <summary>更早的每日摘要 · {olderDailySummaries.length} 天</summary>
+                      {olderDailySummaries.map((summary, idx) => (
+                        <DailySummaryRow key={summary.summary_date || idx} summary={summary} />
+                      ))}
+                    </details>
+                  )}
+                </div>
+              )}
               {!workingLoading && !workingError && activeWorkingMemories.length === 0 && (
                 <div style={{ textAlign: 'center', fontSize: 12, color: C.muted, letterSpacing: '.04em', padding: '20px 0' }}>目前没有仍在保留期内的临时记忆。</div>
               )}
