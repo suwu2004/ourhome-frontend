@@ -22,3 +22,14 @@ test('manual archive and restore controls are available for temporary memories',
   assert.match(room, /status: 'active', should_continue: true, expires_at: null/);
   assert.match(room, /手动归档这条临时记忆/);
 });
+
+
+test('daily summaries returned by memory-log are visible separately from working memory marks', () => {
+  assert.match(room, /setWorkingSummaries\(Array\.isArray\(payload\?\.summaries\) \? payload\.summaries : \[\]\)/);
+  assert.match(room, /const recentDailySummaries = useMemo\(\(\) => workingSummaries\.slice\(0, 7\)/);
+  assert.match(room, /const olderDailySummaries = useMemo\(\(\) => workingSummaries\.slice\(7\)/);
+  assert.match(room, /每日摘要/);
+  assert.match(room, /summary\?\.summary/);
+  assert.match(room, /summary\?\.highlights/);
+  assert.match(room, /summary\?\.open_threads/);
+});
