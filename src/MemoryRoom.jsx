@@ -39,6 +39,34 @@ function displayDate(value) {
   });
 }
 
+const EVENT_CHAIN_FIELDS = [
+  ['trigger', '起因'],
+  ['context', '此前背景'],
+  ['user_action', '叶檀的表达或行动'],
+  ['assistant_action', '陆泽的回应或处理'],
+  ['outcome', '结果与当前状态'],
+  ['next_step', '后续或待确认事项'],
+];
+
+function MemoryEventChain({ eventChain }) {
+  if (!eventChain || typeof eventChain !== 'object') return null;
+  const rows = EVENT_CHAIN_FIELDS
+    .map(([key, label]) => ({ key, label, value: String(eventChain[key] || '').trim() }))
+    .filter(item => item.value);
+  if (!rows.length) return null;
+  return (
+    <details className="memory-history-disclosure">
+      <summary>事件脉络 · 起因、经过与结果</summary>
+      {rows.map(item => (
+        <div className="memory-history-row-summary" key={item.key}>
+          <strong>{item.label}：</strong>{item.value}
+        </div>
+      ))}
+    </details>
+  );
+}
+
+
 function LayerTab({ tab, active, count, onClick, theme }) {
   return (
     <button
@@ -306,6 +334,7 @@ export function MemoryRoom({
                     </div>
                   </div>
                   <div style={{ fontSize: 13, lineHeight: 1.7, color: C.text, whiteSpace: 'pre-wrap' }}>{memory.summary}</div>
+                  <MemoryEventChain eventChain={memory.metadata?.event_chain} />
                   {Array.isArray(memory.metadata?.memory_versions) && memory.metadata.memory_versions.length > 0 && (
                     <details className="memory-history-disclosure">
                       <summary>合并前的摘要 · {memory.metadata.memory_versions.length} 条</summary>
@@ -316,6 +345,7 @@ export function MemoryRoom({
                             <span>{displayDate(version.recorded_at)}</span>
                           </div>
                           <div className="memory-history-row-summary">{version.summary}</div>
+                          <MemoryEventChain eventChain={version.event_chain} />
                         </div>
                       ))}
                     </details>
@@ -338,6 +368,7 @@ export function MemoryRoom({
                         </div>
                         <div className="memory-history-row-date">{displayDate(memory.created_at || memory.updated_at)}</div>
                         <div className="memory-history-row-summary">{memory.summary}</div>
+                        <MemoryEventChain eventChain={memory.metadata?.event_chain} />
                       </div>
                     ))}
                   </details>
