@@ -22,3 +22,14 @@ test('manual archive and restore controls are available for temporary memories',
   assert.match(room, /status: 'active', should_continue: true, expires_at: null/);
   assert.match(room, /手动归档这条临时记忆/);
 });
+
+
+test('temporary memory cards can expand the complete event chain for current and historical versions', () => {
+  assert.match(room, /function MemoryEventChain/);
+  assert.match(room, /事件脉络 · 起因、经过与结果/);
+  assert.match(room, /eventChain=\{memory\.metadata\?\.event_chain\}/);
+  assert.match(room, /eventChain=\{version\.event_chain\}/);
+  for (const key of ['trigger', 'context', 'user_action', 'assistant_action', 'outcome', 'next_step']) {
+    assert.ok(room.includes("'" + key + "'"), key);
+  }
+});
