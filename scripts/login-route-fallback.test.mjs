@@ -9,7 +9,7 @@ function response(status, body = {}) {
   });
 }
 
-test('login falls back to Render when the Vercel request cannot connect', async () => {
+test('login falls back to Vercel when the Render request cannot connect', async () => {
   const calls = [];
   const result = await fetchLoginWithFallback({
     primaryUrl: 'https://ourhome-backend.onrender.com/login',
