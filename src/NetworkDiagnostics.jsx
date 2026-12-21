@@ -2,13 +2,28 @@ import { useState } from 'react';
 import { BACKEND, DIRECT_BACKEND } from './api.js';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 
-// Use the same configured origins as real API traffic. A relative /api URL
-// inside Capacitor can resolve against the local WebView origin and return the
-// cached app shell with HTTP 200 instead of ever reaching Vercel.
+// Probe the exact routes used by the app and label them from their configured hosts.
+// Android now prefers the direct Render API; Vercel remains the read-only failover.
+function backendProviderLabel(value) {
+  try {
+    const url = new URL(value, globalThis.location?.href || 'https://ourhome.local');
+    if (url.hostname.endsWith('onrender.com')) return 'Render';
+    if (url.hostname.endsWith('vercel.app')) return 'Vercel';
+  } catch {
+    // Keep a neutral label for relative or custom backend URLs.
+  }
+  return '当前配置';
+}
+
 const TARGETS = [
-  { id: 'vercel', label: 'Vercel 主线路', url: `${BACKEND.replace(/\/$/, '')}/health` },
-  { id: 'render', label: 'Render 备用线路', url: `${DIRECT_BACKEND.replace(/\/$/, '')}/health` },
+  { id: 'primary', label: `${backendProviderLabel(BACKEND)} 主线路`, url: `${BACKEND.replace(/\/$/, '')}/health` },
+  { id: 'backup', label: `${backendProviderLabel(DIRECT_BACKEND)} 备用线路`, url: `${DIRECT_BACKEND.replace(/\/$/, '')}/health` },
 ];
+const RENDER_HEALTH_TARGET = {
+  id: 'render-transport',
+  label: 'Render',
+  url: 'https://ourhome-backend.onrender.com/health',
+};
 
 function safeTargetUrl(value) {
   try {
@@ -147,8 +162,8 @@ export default function NetworkDiagnostics({ theme: C }) {
     setBusy(true); setCopyNotice('');
     const [next, transport, native] = await Promise.all([
       Promise.all(TARGETS.map(probe)),
-      probeOpaqueTransport(TARGETS.find(item => item.id === 'render')),
-      probeNativeTransport(TARGETS.find(item => item.id === 'render')),
+      probeOpaqueTransport(RENDER_HEALTH_TARGET),
+      probeNativeTransport(RENDER_HEALTH_TARGET),
     ]);
     setResults(next);
     setTransportResult(transport);
