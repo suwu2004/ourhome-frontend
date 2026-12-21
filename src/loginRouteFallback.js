@@ -19,8 +19,8 @@ async function requestWithTimeout(fetchImpl, url, options, timeoutMs) {
 }
 
 /**
- * Login is a stateless token-minting operation. It may use the direct Render
- * route only when the Vercel route cannot be reached or returns a gateway /
+ * Login is a stateless token-minting operation. It may use the configured
+ * alternate route only when the primary cannot be reached or returns a gateway /
  * timeout response. Authentication failures and rate limits are never retried.
  */
 export async function fetchLoginWithFallback({
