@@ -5,25 +5,24 @@ import { canUseAlternateBackend, resolveBackendUrl } from '../src/apiRoutePolicy
 
 const storage = new Map([['ourhome_token', 'test-token']]);
 
-test('Android absolute backend resolves logical API paths and enables safe Render fallback', () => {
-  const primary = 'https://ourhome-frontend.vercel.app/api';
-  const direct = 'https://ourhome-backend.onrender.com';
+test('Android Render-first route resolves API paths and enables safe Vercel failover', () => {
+  const primary = 'https://ourhome-backend.onrender.com';
+  const alternate = 'https://ourhome-frontend.vercel.app/api';
+  const requestUrl = `${primary}/sessions/1/messages?limit=80`;
 
+  assert.equal(resolveBackendUrl(requestUrl, primary, primary), requestUrl);
   assert.equal(
-    resolveBackendUrl('/api/sessions', primary, primary),
-    'https://ourhome-frontend.vercel.app/api/sessions',
+    resolveBackendUrl(requestUrl, primary, alternate),
+    'https://ourhome-frontend.vercel.app/api/sessions/1/messages?limit=80',
   );
   assert.equal(
-    resolveBackendUrl('/api/sessions/1/messages?limit=80', primary, direct),
-    'https://ourhome-backend.onrender.com/sessions/1/messages?limit=80',
-  );
-  assert.equal(
-    canUseAlternateBackend({ primaryBase: primary, alternateBase: direct, url: '/api/sessions' }),
+    canUseAlternateBackend({ primaryBase: primary, alternateBase: alternate, url: requestUrl }),
     true,
   );
   assert.equal(
-    canUseAlternateBackend({ primaryBase: primary, alternateBase: direct, url: '/api/sessions', method: 'POST' }),
+    canUseAlternateBackend({ primaryBase: primary, alternateBase: alternate, url: requestUrl, method: 'POST' }),
     false,
+    'mutations stay single-shot on the configured primary route',
   );
   assert.equal(
     resolveBackendUrl('/api/sessions', '/api', '/api'),
@@ -590,9 +589,9 @@ test('read requests use a finite timeout without changing mutation retry semanti
   assert.doesNotMatch(source, /await Promise\.all\(cacheWrites\)/);
 });
 
-test('Android absolute Vercel proxy can safely fall back to direct Render for reads', () => {
-  const primaryBase = 'https://ourhome-frontend.vercel.app/api';
-  const alternateBase = 'https://ourhome-backend.onrender.com';
+test('Android Render primary keeps Vercel as a safe-read alternate', () => {
+  const primaryBase = 'https://ourhome-backend.onrender.com';
+  const alternateBase = 'https://ourhome-frontend.vercel.app/api';
   const url = `${primaryBase}/sessions/1/messages`;
 
   assert.equal(canUseAlternateBackend({
@@ -612,8 +611,8 @@ test('Android absolute Vercel proxy can safely fall back to direct Render for re
   }), false, 'identical primary and alternate routes are not a fallback');
 });
 
-test('Android build config prefers the public Vercel API proxy and keeps Render as backup', async () => {
+test('Android build config prefers direct Render and keeps the Vercel API proxy as backup', async () => {
   const env = await readFile(new URL('../.env.android', import.meta.url), 'utf8');
-  assert.match(env, /^VITE_BACKEND_URL=https:\/\/ourhome-frontend\.vercel\.app\/api\s*$/m);
-  assert.match(env, /^VITE_DIRECT_BACKEND_URL=https:\/\/ourhome-backend\.onrender\.com\s*$/m);
+  assert.match(env, /^VITE_BACKEND_URL=https:\/\/ourhome-backend\.onrender\.com\s*$/m);
+  assert.match(env, /^VITE_DIRECT_BACKEND_URL=https:\/\/ourhome-frontend\.vercel\.app\/api\s*$/m);
 });
