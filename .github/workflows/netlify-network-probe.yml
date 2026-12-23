@@ -30,11 +30,16 @@ jobs:
         with:
           node-version: "22.13.0"
 
+      - name: Verify pinned Netlify CLI
+        run: npx --yes netlify-cli@27.33.0 --version
+
       - name: Deploy temporary Netlify site and function
-        run: >-
-          npx --yes netlify-cli@27.33.0 deploy
-          --allow-anonymous
-          --dir=netlify-probe/public
-          --functions=netlify-probe/netlify/functions
-          --no-build
-          --json
+        run: |
+          set -o pipefail
+          npx --yes netlify-cli@27.33.0 deploy \
+            --allow-anonymous \
+            --dir=netlify-probe/public \
+            --functions=netlify-probe/netlify/functions \
+            --no-build \
+            --json \
+            --debug 2>&1 | tee netlify-deploy-debug.log
