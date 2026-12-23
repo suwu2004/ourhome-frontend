@@ -1,4 +1,4 @@
-# CI trigger: build the signed Android 1.0.8 release with the verified Netlify API routes.
+# CI trigger: build the signed Android 1.0.9 release with the verified Netlify API routes.
 name: Android APK
 
 on:
