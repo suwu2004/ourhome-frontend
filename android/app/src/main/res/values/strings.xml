@@ -1,7 +1,7 @@
 <?xml version='1.0' encoding='utf-8'?>
 <resources>
-    <string name="app_name">OurHome</string>
-    <string name="title_activity_main">OurHome</string>
-    <string name="package_name">com.ourhome.app</string>
-    <string name="custom_url_scheme">com.ourhome.app</string>
+    <string name="app_name">OurHome 测试版</string>
+    <string name="title_activity_main">OurHome 测试版</string>
+    <string name="package_name">com.ourhome.app.netlifytest</string>
+    <string name="custom_url_scheme">com.ourhome.app.netlifytest</string>
 </resources>
