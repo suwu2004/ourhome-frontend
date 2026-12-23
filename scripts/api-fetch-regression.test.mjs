@@ -613,8 +613,8 @@ test('Android Netlify primary keeps the Netlify branch deploy as a safe-read alt
 
 test('Android build config uses the currently verified Netlify primary and branch backup', async () => {
   const env = await readFile(new URL('../.env.android', import.meta.url), 'utf8');
-  assert.match(env, /^VITE_BACKEND_URL=https:\/\/ourhome-frontend\.vercel\.app\/api\s*$/m);
-  assert.match(env, /^VITE_DIRECT_BACKEND_URL=https:\/\/ourhome-backend\.onrender\.com\s*$/m);
+  assert.match(env, /^VITE_BACKEND_URL=https:\/\/extraordinary-praline-7f5873\.netlify\.app\/api\s*$/m);
+  assert.match(env, /^VITE_DIRECT_BACKEND_URL=https:\/\/main--extraordinary-praline-7f5873\.netlify\.app\/api\s*$/m);
 });
 
 test('cloud recheck bypasses HTTP validators and treats a 304 probe as reachable', async () => {
