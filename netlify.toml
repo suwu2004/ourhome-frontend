@@ -1,0 +1,6 @@
+[build]
+  base = "netlify-probe"
+  publish = "public"
+
+[functions]
+  directory = "netlify/functions"
