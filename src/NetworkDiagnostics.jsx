@@ -3,7 +3,7 @@ import { BACKEND, DIRECT_BACKEND } from './api.js';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 
 // Probe the exact routes used by the app and label them from their configured hosts.
-// Android now prefers the direct Render API; Vercel remains the read-only failover.
+// Android uses the public Vercel proxy first; direct Render is the safe-read failover.
 function backendProviderLabel(value) {
   try {
     const url = new URL(value, globalThis.location?.href || 'https://ourhome.local');
