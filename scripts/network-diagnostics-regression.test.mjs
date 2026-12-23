@@ -19,7 +19,7 @@ test('network diagnostics do not issue duplicate no-CORS or unbounded native HTT
   assert.doesNotMatch(source, /CapacitorHttp/);
   assert.doesNotMatch(source, /probeNativeTransport/);
   assert.doesNotMatch(source, /probeOpaqueTransport/);
-  assert.match(source, /最多等待 8 秒/);
+  assert.match(source, /最多等待 8 秒/);\n  assert.match(source, /本次探测未完成/);\n  assert.match(source, /不等于应用的所有 API 都不可达/);
 });
 
 test('network diagnostics remain part of the Android app regression suite', () => {
