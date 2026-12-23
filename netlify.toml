@@ -1,6 +1,5 @@
 [build]
-  base = "netlify-probe"
-  publish = "public"
+  publish = "netlify-probe/public"
 
 [functions]
-  directory = "netlify/functions"
+  directory = "netlify-probe/netlify/functions"
