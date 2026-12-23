@@ -65,6 +65,7 @@ jobs:
           "$SDKMANAGER" "platform-tools" "platforms;android-35" "build-tools;35.0.0"
       - run: npm ci
       - run: npm run test:app
+      - run: npm run test:api
       - run: npm run android:sync
       - name: Restore optional Firebase Android config
         env:
