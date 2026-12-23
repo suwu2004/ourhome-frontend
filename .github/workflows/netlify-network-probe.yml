@@ -1,0 +1,40 @@
+name: Netlify Network Probe
+
+on:
+  push:
+    branches:
+      - netlify-network-probe
+    paths:
+      - "netlify-probe/**"
+      - "netlify.toml"
+      - ".github/workflows/netlify-network-probe.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: netlify-network-probe
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    name: Deploy isolated anonymous probe
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out probe branch
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22.13.0"
+
+      - name: Deploy temporary Netlify site and function
+        run: >-
+          npx --yes netlify-cli@27.33.0 deploy
+          --allow-anonymous
+          --dir=netlify-probe/public
+          --functions=netlify-probe/netlify/functions
+          --no-build
+          --json
