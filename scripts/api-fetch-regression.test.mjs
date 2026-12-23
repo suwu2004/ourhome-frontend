@@ -589,8 +589,8 @@ test('read requests use a finite timeout without changing mutation retry semanti
   assert.doesNotMatch(source, /await Promise\.all\(cacheWrites\)/);
 });
 
-test('Android Render primary keeps Vercel as a safe-read alternate', () => {
-  const primaryBase = 'https://ourhome-backend.onrender.com';
+test('Android Netlify primary keeps Vercel as a safe-read alternate', () => {
+  const primaryBase = 'https://extraordinary-praline-7f5873.netlify.app/api';
   const alternateBase = 'https://ourhome-frontend.vercel.app/api';
   const url = `${primaryBase}/sessions/1/messages`;
 
@@ -611,8 +611,8 @@ test('Android Render primary keeps Vercel as a safe-read alternate', () => {
   }), false, 'identical primary and alternate routes are not a fallback');
 });
 
-test('Android build config prefers direct Render and keeps the Vercel API proxy as backup', async () => {
+test('Android Netlify test config uses Netlify primary and keeps Vercel as the safe-read backup', async () => {
   const env = await readFile(new URL('../.env.android', import.meta.url), 'utf8');
-  assert.match(env, /^VITE_BACKEND_URL=https:\/\/ourhome-backend\.onrender\.com\s*$/m);
+  assert.match(env, /^VITE_BACKEND_URL=https:\/\/extraordinary-praline-7f5873\.netlify\.app\/api\s*$/m);
   assert.match(env, /^VITE_DIRECT_BACKEND_URL=https:\/\/ourhome-frontend\.vercel\.app\/api\s*$/m);
 });
