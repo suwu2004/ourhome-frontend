@@ -5,15 +5,15 @@ import { canUseAlternateBackend, resolveBackendUrl } from '../src/apiRoutePolicy
 
 const storage = new Map([['ourhome_token', 'test-token']]);
 
-test('Android Render-first route resolves API paths and enables safe Vercel failover', () => {
-  const primary = 'https://ourhome-backend.onrender.com';
-  const alternate = 'https://ourhome-frontend.vercel.app/api';
+test('Android Netlify-first route resolves API paths and enables Netlify alias failover', () => {
+  const primary = 'https://extraordinary-praline-7f5873.netlify.app/api';
+  const alternate = 'https://main--extraordinary-praline-7f5873.netlify.app/api';
   const requestUrl = `${primary}/sessions/1/messages?limit=80`;
 
   assert.equal(resolveBackendUrl(requestUrl, primary, primary), requestUrl);
   assert.equal(
     resolveBackendUrl(requestUrl, primary, alternate),
-    'https://ourhome-frontend.vercel.app/api/sessions/1/messages?limit=80',
+    'https://main--extraordinary-praline-7f5873.netlify.app/api/sessions/1/messages?limit=80',
   );
   assert.equal(
     canUseAlternateBackend({ primaryBase: primary, alternateBase: alternate, url: requestUrl }),
@@ -589,9 +589,9 @@ test('read requests use a finite timeout without changing mutation retry semanti
   assert.doesNotMatch(source, /await Promise\.all\(cacheWrites\)/);
 });
 
-test('Android Render primary keeps Vercel as a safe-read alternate', () => {
-  const primaryBase = 'https://ourhome-backend.onrender.com';
-  const alternateBase = 'https://ourhome-frontend.vercel.app/api';
+test('Android Netlify primary keeps the second Netlify alias as a safe-read alternate', () => {
+  const primaryBase = 'https://extraordinary-praline-7f5873.netlify.app/api';
+  const alternateBase = 'https://main--extraordinary-praline-7f5873.netlify.app/api';
   const url = `${primaryBase}/sessions/1/messages`;
 
   assert.equal(canUseAlternateBackend({
@@ -611,8 +611,8 @@ test('Android Render primary keeps Vercel as a safe-read alternate', () => {
   }), false, 'identical primary and alternate routes are not a fallback');
 });
 
-test('Android build config prefers direct Render and keeps the Vercel API proxy as backup', async () => {
+test('Android build config uses the reachable Netlify proxy and its alternate alias', async () => {
   const env = await readFile(new URL('../.env.android', import.meta.url), 'utf8');
-  assert.match(env, /^VITE_BACKEND_URL=https:\/\/ourhome-backend\.onrender\.com\s*$/m);
-  assert.match(env, /^VITE_DIRECT_BACKEND_URL=https:\/\/ourhome-frontend\.vercel\.app\/api\s*$/m);
+  assert.match(env, /^VITE_BACKEND_URL=https:\/\/extraordinary-praline-7f5873\.netlify\.app\/api\s*$/m);
+  assert.match(env, /^VITE_DIRECT_BACKEND_URL=https:\/\/main--extraordinary-praline-7f5873\.netlify\.app\/api\s*$/m);
 });
