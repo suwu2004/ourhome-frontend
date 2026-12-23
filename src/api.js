@@ -19,8 +19,8 @@ export const TOKEN_KEY = 'ourhome_token';
 
 const RETRYABLE_READ_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
 const CLOUD_CACHE_FALLBACK_STATUS = new Set([402, ...RETRYABLE_READ_STATUS]);
-// Safe GETs may bypass a failing Vercel relay for transient gateway, timeout,
-// overload, or rate-limit responses. 402 quota responses are deliberately excluded.
+// Safe GETs may bypass a failing primary proxy through the configured alternate
+// proxy for transient gateway, timeout, overload, or rate-limit responses.
 const ROUTE_FALLBACK_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
 const READ_RETRY_DELAY_MS = 280;
 const READ_REQUEST_TIMEOUT_MS = 12_000;
@@ -115,7 +115,7 @@ function emitApiRoute(reason = '') {
   if (typeof window === 'undefined' || typeof window.dispatchEvent !== 'function' || typeof CustomEvent !== 'function') return;
   window.dispatchEvent(new CustomEvent('ourhome-api-route', {
     detail: {
-      mode: activeBackend === BACKEND ? 'same-origin' : 'direct-backend',
+      mode: activeBackend === BACKEND ? 'primary-backend' : 'alternate-backend',
       backend: activeBackend,
       reason,
     },
@@ -502,8 +502,8 @@ export async function apiFetch(url, options = {}) {
     }
   }
 
-  // If the same-origin Vercel relay itself is unreachable, one idempotent GET may
-  // probe the direct Render route. A successful alternate read pins the rest of
+  // If the configured primary proxy is unreachable, one idempotent GET may
+  // probe the configured alternate proxy. A successful read pins the rest of
   // this page session to that route. POST/PATCH/DELETE never enter this branch.
   if (!response?.headers?.get('X-OurHome-Cache')
     && mayTryAlternateRead(url, options)
@@ -515,7 +515,7 @@ export async function apiFetch(url, options = {}) {
         primaryError = null;
       }
     } catch {
-      // Keep the original relay failure below; the alternate route is only a safe read probe.
+      // Keep the original primary-route failure below; alternate routing is only a safe read probe.
     }
   }
 
