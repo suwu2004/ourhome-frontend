@@ -130,7 +130,7 @@ function useBackend(base, reason) {
 
 export function getApiRouteState() {
   return {
-    mode: activeBackend === BACKEND ? 'same-origin' : 'direct-backend',
+    mode: activeBackend === BACKEND ? 'primary-backend' : 'alternate-backend',
     backend: activeBackend,
   };
 }
