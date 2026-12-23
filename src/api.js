@@ -336,9 +336,13 @@ export function recheckCloudSync() {
   cloudRecheckPromise = (async () => {
     try {
       const response = await apiFetch(target.logicalUrl, {
+        // Recovery probes must bypass HTTP validators so a stale browser cache
+        // cannot keep the cloud badge stuck behind a conditional 304 response.
+        cache: 'no-store',
         headers: { 'X-OurHome-Cloud-Recheck': '1' },
       });
-      if (response.headers.get('X-OurHome-Cache') === 'stale' || !response.ok) return false;
+      const probeSucceeded = response.ok || response.status === 304;
+      if (response.headers.get('X-OurHome-Cache') === 'stale' || !probeSucceeded) return false;
       clearRecoveredCloudReads(target);
       const fullyRecovered = staleCloudReads.size === 0;
       // Do not replay queued writes until every tracked read has a fresh probe.
