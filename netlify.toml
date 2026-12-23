@@ -1,5 +1,10 @@
 [build]
   publish = "netlify-probe/public"
 
-[functions]
-  directory = "netlify-probe/netlify/functions"
+# Isolated connectivity check only. This exposes the backend health endpoint
+# through Netlify's CDN rewrite; it does not proxy API data or mutations.
+[[redirects]]
+  from = "/health"
+  to = "https://ourhome-backend.onrender.com/health"
+  status = 200
+  force = true
