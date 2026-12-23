@@ -616,3 +616,30 @@ test('Android build config uses the reachable Netlify proxy and its alternate al
   assert.match(env, /^VITE_BACKEND_URL=https:\/\/extraordinary-praline-7f5873\.netlify\.app\/api\s*$/m);
   assert.match(env, /^VITE_DIRECT_BACKEND_URL=https:\/\/main--extraordinary-praline-7f5873\.netlify\.app\/api\s*$/m);
 });
+
+test('cloud recheck bypasses HTTP validators and treats a 304 probe as reachable', async () => {
+  const fresh = await import(`../src/api.js?cloud-recheck-304=${Date.now()}`);
+  storage.set('ourhome_token', 'test-token');
+  fresh.clearOurHomePrivateCache();
+
+  globalThis.fetch = async () => new Response('[{"id":"m1"}]', {
+    status: 200,
+    headers: { 'Content-Type': 'application/json' },
+  });
+  await fresh.apiFetch('/api/milestones');
+
+  globalThis.fetch = async () => { throw new TypeError('temporary outage'); };
+  const cached = await fresh.apiFetch('/api/milestones');
+  assert.equal(cached.headers.get('X-OurHome-Cache'), 'stale');
+  assert.equal(fresh.getCloudSyncState().state, 'stale');
+
+  let probeOptions = null;
+  globalThis.fetch = async (_url, options) => {
+    probeOptions = options;
+    return new Response(null, { status: 304 });
+  };
+
+  assert.equal(await fresh.recheckCloudSync(), true);
+  assert.equal(probeOptions?.cache, 'no-store');
+  assert.equal(fresh.getCloudSyncState().state, 'online');
+});
