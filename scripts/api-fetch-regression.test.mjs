@@ -211,7 +211,7 @@ test('a retryable Vercel 503 safely probes direct Render for GET reads', async (
   assert.equal(urls[0], '/api/home-memos');
   assert.equal(urls[1], '/api/home-memos');
   assert.equal(urls[2], `${fresh.DIRECT_BACKEND}/home-memos`);
-  assert.equal(fresh.getApiRouteState().mode, 'direct-backend');
+  assert.equal(fresh.getApiRouteState().mode, 'alternate-backend');
   assert.equal(fresh.getCloudSyncState().state, 'online');
 });
 
@@ -241,7 +241,7 @@ test('retryable Vercel HTTP 500 safely probes direct Render for GET reads', asyn
   assert.equal(urls[0], '/api/home-memos');
   assert.equal(urls[1], '/api/home-memos');
   assert.equal(urls[2], `${fresh.DIRECT_BACKEND}/home-memos`);
-  assert.equal(fresh.getApiRouteState().mode, 'direct-backend');
+  assert.equal(fresh.getApiRouteState().mode, 'alternate-backend');
 });
 
 test('full household reads fall back to the device copy after the cloud goes away', async () => {
@@ -463,7 +463,7 @@ test('a failed same-origin GET may pin the page session to direct Render', async
   assert.equal(urls[0], '/api/sessions');
   assert.equal(urls[1], '/api/sessions');
   assert.equal(urls[2], `${DIRECT_BACKEND}/sessions`);
-  assert.equal(getApiRouteState().mode, 'direct-backend');
+  assert.equal(getApiRouteState().mode, 'alternate-backend');
 });
 
 test('POST is never retried or cross-routed after it is sent', async () => {
