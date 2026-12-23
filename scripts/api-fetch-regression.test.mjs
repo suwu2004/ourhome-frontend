@@ -501,7 +501,7 @@ test('a fresh module does not fall back after an ambiguous POST network failure'
     body: JSON.stringify({ message: 'one shot only' }),
   }), /write connection failed/);
   assert.equal(calls, 1);
-  assert.equal(fresh.getApiRouteState().mode, 'same-origin');
+  assert.equal(fresh.getApiRouteState().mode, 'primary-backend');
 });
 
 test('caller-owned abort signals opt out of automatic retry and route fallback', async () => {
