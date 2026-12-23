@@ -117,7 +117,7 @@ function stateLabel(item) {
   if (item.state === 'healthy') return '健康接口正常';
   if (item.state === 'http-reachable') return 'HTTP 可达，健康响应异常';
   if (item.state === 'http-error') return 'HTTP 已响应，状态异常';
-  return '网络未连通';
+  return '本次探测未完成';
 }
 
 export default function NetworkDiagnostics({ theme: C }) {
@@ -185,7 +185,7 @@ export default function NetworkDiagnostics({ theme: C }) {
   return (
     <div style={{ display: 'grid', gap: 10 }}>
       <div style={{ color: C.muted, fontSize: 11, lineHeight: 1.6 }}>
-        依次检测主线路与备用线路的公开健康接口，避免并发探测占用 Android WebView 连接；每条最多等待 8 秒。只记录 HTTP 状态和 JSON 字段名，不读取聊天、设置或模型数据，也不携带登录令牌。
+        依次检测主线路与备用线路的公开健康接口，避免并发探测占用 Android WebView 连接；每条最多等待 8 秒。只记录 HTTP 状态和 JSON 字段名，不读取聊天、设置或模型数据，也不携带登录令牌。健康检查未完成只代表本次探测失败，不等于应用的所有 API 都不可达。
       </div>
       <button
         type='button'
