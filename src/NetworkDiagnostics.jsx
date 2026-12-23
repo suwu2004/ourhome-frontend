@@ -3,10 +3,11 @@ import { BACKEND, DIRECT_BACKEND } from './api.js';
 import { Capacitor, CapacitorHttp } from '@capacitor/core';
 
 // Probe the exact routes used by the app and label them from their configured hosts.
-// Android uses the public Vercel proxy first; direct Render is the safe-read failover.
+// Android uses the verified Netlify site first; the branch deploy is the safe-read failover.
 function backendProviderLabel(value) {
   try {
     const url = new URL(value, globalThis.location?.href || 'https://ourhome.local');
+    if (url.hostname.endsWith('netlify.app')) return 'Netlify';
     if (url.hostname.endsWith('onrender.com')) return 'Render';
     if (url.hostname.endsWith('vercel.app')) return 'Vercel';
   } catch {
@@ -19,10 +20,10 @@ const TARGETS = [
   { id: 'primary', label: `${backendProviderLabel(BACKEND)} 主线路`, url: `${BACKEND.replace(/\/$/, '')}/health` },
   { id: 'backup', label: `${backendProviderLabel(DIRECT_BACKEND)} 备用线路`, url: `${DIRECT_BACKEND.replace(/\/$/, '')}/health` },
 ];
-const RENDER_HEALTH_TARGET = {
-  id: 'render-transport',
-  label: 'Render',
-  url: 'https://ourhome-backend.onrender.com/health',
+const FALLBACK_HEALTH_TARGET = {
+  id: 'fallback-transport',
+  label: backendProviderLabel(DIRECT_BACKEND),
+  url: `${DIRECT_BACKEND.replace(/\/$/, '')}/health`,
 };
 
 function safeTargetUrl(value) {
@@ -162,8 +163,8 @@ export default function NetworkDiagnostics({ theme: C }) {
     setBusy(true); setCopyNotice('');
     const [next, transport, native] = await Promise.all([
       Promise.all(TARGETS.map(probe)),
-      probeOpaqueTransport(RENDER_HEALTH_TARGET),
-      probeNativeTransport(RENDER_HEALTH_TARGET),
+      probeOpaqueTransport(FALLBACK_HEALTH_TARGET),
+      probeNativeTransport(FALLBACK_HEALTH_TARGET),
     ]);
     setResults(next);
     setTransportResult(transport);
@@ -185,8 +186,8 @@ export default function NetworkDiagnostics({ theme: C }) {
       'JSON keys：' + (item.bodyKeys.join(',') || '-'),
       item.error,
     ].filter(Boolean).join('；')),
-    ...(transportResult ? ['Render 无 CORS 传输探测：' + (transportResult.state === 'transport-reached' ? '请求已完成（opaque response）' : '传输未完成'), '响应类型：' + (transportResult.responseType || '-'), transportResult.elapsedMs + 'ms', transportResult.errorName ? '错误类型：' + transportResult.errorName : '', transportResult.error].filter(Boolean) : []),
-    ...(nativeResult ? ['Render 原生 HTTP 探测：' + (nativeResult.state === 'native-reached' ? '原生网络请求成功' : nativeResult.state === 'native-http-error' ? '原生网络已连通但 HTTP 状态异常' : '原生网络请求失败'), 'HTTP ' + (nativeResult.status ?? '-'), 'JSON ok：' + (nativeResult.bodyOk === null ? '未识别' : String(nativeResult.bodyOk)), nativeResult.elapsedMs + 'ms', nativeResult.errorName ? '错误类型：' + nativeResult.errorName : '', nativeResult.error].filter(Boolean) : []),
+    ...(transportResult ? [FALLBACK_HEALTH_TARGET.label + ' 无 CORS 传输探测：' + (transportResult.state === 'transport-reached' ? '请求已完成（opaque response）' : '传输未完成'), '响应类型：' + (transportResult.responseType || '-'), transportResult.elapsedMs + 'ms', transportResult.errorName ? '错误类型：' + transportResult.errorName : '', transportResult.error].filter(Boolean) : []),
+    ...(nativeResult ? [FALLBACK_HEALTH_TARGET.label + ' 原生 HTTP 探测：' + (nativeResult.state === 'native-reached' ? '原生网络请求成功' : nativeResult.state === 'native-http-error' ? '原生网络已连通但 HTTP 状态异常' : '原生网络请求失败'), 'HTTP ' + (nativeResult.status ?? '-'), 'JSON ok：' + (nativeResult.bodyOk === null ? '未识别' : String(nativeResult.bodyOk)), nativeResult.elapsedMs + 'ms', nativeResult.errorName ? '错误类型：' + nativeResult.errorName : '', nativeResult.error].filter(Boolean) : []),
   ].join('\n');
   const copy = async () => {
     try {
@@ -226,14 +227,14 @@ export default function NetworkDiagnostics({ theme: C }) {
       ))}
       {transportResult && (
         <div style={{ padding: 10, border: '1px solid ' + C.border, borderRadius: 11, background: C.cream }}>
-          <div style={{ color: C.text, fontSize: 12, fontWeight: 650 }}>Render 传输层探测（no-cors）</div>
+          <div style={{ color: C.text, fontSize: 12, fontWeight: 650 }}>{FALLBACK_HEALTH_TARGET.label} 传输层探测（no-cors）</div>
           <div style={{ marginTop: 5, color: C.muted, fontSize: 10.5 }}>{transportResult.state === 'transport-reached' ? '请求已完成；opaque response 不暴露 HTTP 状态或响应正文' : '请求未完成'} · {transportResult.elapsedMs} ms</div>
           {transportResult.error && <div style={{ marginTop: 4, color: C.blushDeep, fontSize: 10 }}>{transportResult.errorName}: {transportResult.error}</div>}
         </div>
       )}
       {nativeResult && (
         <div style={{ padding: 10, border: '1px solid ' + C.border, borderRadius: 11, background: C.cream }}>
-          <div style={{ color: C.text, fontSize: 12, fontWeight: 650 }}>Render 原生 HTTP 探测（绕过 WebView fetch）</div>
+          <div style={{ color: C.text, fontSize: 12, fontWeight: 650 }}>{FALLBACK_HEALTH_TARGET.label} 原生 HTTP 探测（绕过 WebView fetch）</div>
           <div style={{ marginTop: 5, color: C.muted, fontSize: 10.5 }}>
             {nativeResult.state === 'native-reached' ? 'Android 原生网络请求成功' : nativeResult.state === 'native-http-error' ? '原生网络已连通，但 HTTP 状态异常' : 'Android 原生网络请求失败'}
             {' · HTTP ' + (nativeResult.status ?? '-') + ' · ' + nativeResult.elapsedMs + ' ms'}

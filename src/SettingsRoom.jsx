@@ -238,7 +238,7 @@ export function SettingsRoom(props) {
           <SettingsSectionLabel theme={C}>连接与智能</SettingsSectionLabel>
           {view === 'settings' && (
             <>
-              <SettingsGroup theme={C} icon="⌁" title="网络线路诊断" subtitle="分别检测 Vercel 与 Render 的手机网络可达性" resetKey={settingsGroupsResetKey} openSignal={settingsGroupsOpenSignal} mountOnOpen>
+              <SettingsGroup theme={C} icon="⌁" title="网络线路诊断" subtitle="分别检测当前主线路与备用线路的手机网络可达性" resetKey={settingsGroupsResetKey} openSignal={settingsGroupsOpenSignal} mountOnOpen>
                 <NetworkDiagnostics theme={C} />
               </SettingsGroup>
               <SettingsGroup theme={C} icon="AI" title="API 与模型" subtitle={selectedModel ? `当前：${selectedModel}` : '保存、切换站点并拉取全部模型'} resetKey={settingsGroupsResetKey} openSignal={settingsGroupsOpenSignal} mountOnOpen>
