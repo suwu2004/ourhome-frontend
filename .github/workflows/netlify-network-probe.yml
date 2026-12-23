@@ -41,5 +41,4 @@ jobs:
             --dir=netlify-probe/public \
             --functions=netlify-probe/netlify/functions \
             --no-build \
-            --json \
             --debug 2>&1 | tee netlify-deploy-debug.log
