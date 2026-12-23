@@ -1,0 +1,43 @@
+name: Android Netlify Test APK
+
+on:
+  push:
+    branches:
+      - android-netlify-test
+
+permissions:
+  contents: read
+
+jobs:
+  build-test-apk:
+    runs-on: ubuntu-latest
+    env:
+      VITE_BUILD_SHA: ${{ github.sha }}
+      OURHOME_VERSION_NAME: 1.0.4
+      OURHOME_VERSION_CODE: 105
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - uses: android-actions/setup-android@v3
+      - run: npm ci
+      - name: Run API and offline regression tests
+        run: npm run test:api && npm run test:offline
+      - name: Sync Android web assets using .env.android
+        run: npm run android:sync
+      - name: Build isolated debug APK
+        working-directory: android
+        run: ./gradlew assembleDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: OurHome-Netlify-Test-APK-${{ github.sha }}
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 7
