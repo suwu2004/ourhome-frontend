@@ -35,6 +35,11 @@ android {
         }
     }
     buildTypes {
+        debug {
+            // Keep the test APK installable next to the existing signed production app.
+            applicationIdSuffix ".netlifytest"
+            versionNameSuffix "-netlify-test"
+        }
         release {
             if (hasReleaseSigning) signingConfig signingConfigs.release
             minifyEnabled false
