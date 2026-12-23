@@ -12,13 +12,13 @@ const [gradle, appUpdate, installSettings, androidManifest, updaterPlugin, mainA
   readFile(new URL('../.github/workflows/android-apk.yml', import.meta.url), 'utf8'),
 ]);
 
-test('native releases expose build identity and the current 1.0.8 updater build', () => {
+test('native releases expose build identity and the current 1.0.9 updater build', () => {
   assert.match(gradle, /OURHOME_VERSION_CODE/);
   assert.match(gradle, /OURHOME_VERSION_NAME/);
   assert.match(gradle, /\?: "5"/);
   assert.match(gradle, /\?: "1\.0\.4"/);
   assert.match(androidWorkflow, /100000 \+ GITHUB_RUN_NUMBER/);
-  assert.match(androidWorkflow, /VERSION_NAME="1\.0\.8"/);
+  assert.match(androidWorkflow, /VERSION_NAME="1\.0\.9"/);
   assert.match(androidWorkflow, /gh release create/);
   assert.match(androidWorkflow, /--latest/);
 });
