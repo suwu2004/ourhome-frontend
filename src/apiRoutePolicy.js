@@ -6,7 +6,7 @@ function backendSuffix(value, primaryBase) {
   if (requestUrl.startsWith(`${primary}/`)) return requestUrl.slice(primary.length);
 
   // Android callers use logical /api/... paths. When the configured base is
-  // an absolute Vercel URL ending in /api, resolve those paths against it.
+  // an absolute backend URL ending in /api, resolve those paths against it.
   try {
     const configured = new URL(primary);
     const prefix = configured.pathname.replace(/\/$/, '') || '/';
