@@ -12,10 +12,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: netlify-network-probe
-  cancel-in-progress: true
-
 jobs:
   deploy:
     name: Deploy isolated anonymous probe
