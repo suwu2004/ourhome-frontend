@@ -26,7 +26,7 @@ jobs:
           distribution: temurin
           java-version: 21
           cache: gradle
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@v4
       - run: npm ci
       - name: Run API and offline regression tests
         run: npm run test:api && npm run test:offline
