@@ -613,8 +613,8 @@ test('Android Vercel primary keeps direct Render as a safe-read alternate', () =
 
 test('Android build config restores the previously verified Vercel proxy and direct Render backup', async () => {
   const env = await readFile(new URL('../.env.android', import.meta.url), 'utf8');
-  assert.match(env, /^VITE_BACKEND_URL=https:\/\/extraordinary-praline-7f5873\.netlify\.app\/api\s*$/m);
-  assert.match(env, /^VITE_DIRECT_BACKEND_URL=https:\/\/main--extraordinary-praline-7f5873\.netlify\.app\/api\s*$/m);
+  assert.match(env, /^VITE_BACKEND_URL=https:\/\/ourhome-frontend\.vercel\.app\/api\s*$/m);
+  assert.match(env, /^VITE_DIRECT_BACKEND_URL=https:\/\/ourhome-backend\.onrender\.com\s*$/m);
 });
 
 test('cloud recheck bypasses HTTP validators and treats a 304 probe as reachable', async () => {
