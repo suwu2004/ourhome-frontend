@@ -4,6 +4,9 @@ on:
   push:
     branches:
       - android-netlify-test
+  pull_request:
+    branches:
+      - netlify-proxy-preview
 
 permissions:
   contents: read
