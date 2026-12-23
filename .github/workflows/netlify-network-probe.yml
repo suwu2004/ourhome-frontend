@@ -5,7 +5,7 @@ on:
     branches:
       - netlify-network-probe
     paths:
-      - "netlify-probe/**"
+      - "netlify-probe/public/**"
       - "netlify.toml"
       - ".github/workflows/netlify-network-probe.yml"
 
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   deploy:
-    name: Deploy isolated anonymous probe
+    name: Deploy isolated anonymous static proxy probe
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -29,12 +29,11 @@ jobs:
       - name: Verify pinned Netlify CLI
         run: npx --yes netlify-cli@27.33.0 --version
 
-      - name: Deploy temporary Netlify site and function
+      - name: Deploy temporary anonymous static site
         run: |
           set -o pipefail
           npx --yes netlify-cli@27.33.0 deploy \
             --allow-anonymous \
             --dir=netlify-probe/public \
-            --functions=netlify-probe/netlify/functions \
             --no-build \
             --debug 2>&1 | tee netlify-deploy-debug.log
