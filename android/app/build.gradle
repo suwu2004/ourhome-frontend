@@ -35,6 +35,11 @@ android {
         }
     }
     buildTypes {
+        debug {
+            // Install alongside the signed production app; never force users to uninstall it.
+            applicationIdSuffix ".netlifytest"
+            versionNameSuffix "-netlify-test"
+        }
         release {
             if (hasReleaseSigning) signingConfig signingConfigs.release
             minifyEnabled false
