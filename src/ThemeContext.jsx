@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { apiFetch, BACKEND, TOKEN_KEY } from './api.js';
+import { proxyPrivateBackgroundSettings } from './privateBackgroundProxy.js';
 import { applyDocumentTheme, DARK_THEME, getSavedDarkMode, hasSavedDarkMode, LIGHT_THEME } from './theme.js';
 
 const ThemeContext = createContext(null);
@@ -60,7 +61,7 @@ export function ThemeProvider({ children }) {
           headers: refreshAssets ? { 'X-OurHome-Refresh-Assets': '1' } : undefined,
         });
         if (!response.ok) return null;
-        const cloudSettings = await response.json();
+        const cloudSettings = proxyPrivateBackgroundSettings(await response.json(), BACKEND);
         lastRefreshAtRef.current = Date.now();
         let nextSettings = cloudSettings;
         if (typeof cloudSettings?.dark_mode === 'boolean') {
