@@ -1,4 +1,4 @@
-# CI trigger: build the signed Android 1.0.9 release with the verified Netlify API routes.
+# CI trigger: build the signed Android 1.0.10 release with the restored Vercel/Render API routes.
 name: Android APK
 
 on:
@@ -85,7 +85,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          VERSION_NAME="1.0.9"
+          VERSION_NAME="1.0.10"
           VERSION_CODE=$((100000 + GITHUB_RUN_NUMBER))
           RELEASE_TAG="android-v${VERSION_NAME}-b${VERSION_CODE}"
           RELEASE_APK="OurHome-${VERSION_NAME}-b${VERSION_CODE}.apk"

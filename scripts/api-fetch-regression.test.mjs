@@ -5,15 +5,15 @@ import { canUseAlternateBackend, resolveBackendUrl } from '../src/apiRoutePolicy
 
 const storage = new Map([['ourhome_token', 'test-token']]);
 
-test('Android Netlify-first route resolves API paths and enables the Netlify branch fallback', () => {
-  const primary = 'https://extraordinary-praline-7f5873.netlify.app/api';
-  const alternate = 'https://main--extraordinary-praline-7f5873.netlify.app/api';
+test('Android Vercel-first route resolves API paths and enables direct Render fallback', () => {
+  const primary = 'https://ourhome-frontend.vercel.app/api';
+  const alternate = 'https://ourhome-backend.onrender.com';
   const requestUrl = `${primary}/sessions/1/messages?limit=80`;
 
   assert.equal(resolveBackendUrl(requestUrl, primary, primary), requestUrl);
   assert.equal(
     resolveBackendUrl(requestUrl, primary, alternate),
-    'https://main--extraordinary-praline-7f5873.netlify.app/api/sessions/1/messages?limit=80',
+    'https://ourhome-backend.onrender.com/sessions/1/messages?limit=80',
   );
   assert.equal(
     canUseAlternateBackend({ primaryBase: primary, alternateBase: alternate, url: requestUrl }),
@@ -185,7 +185,7 @@ test('transient GET failure is retried exactly once', async () => {
   assert.deepEqual(await response.json(), []);
 });
 
-test('a retryable Netlify 503 safely probes the Netlify branch deploy for GET reads', async () => {
+test('a retryable Vercel-proxy 503 safely probes direct Render for GET reads', async () => {
   const fresh = await import(`../src/api.js?route-503-fallback=${Date.now()}`);
   storage.set('ourhome_token', 'test-token');
   fresh.clearOurHomePrivateCache();
@@ -207,7 +207,7 @@ test('a retryable Netlify 503 safely probes the Netlify branch deploy for GET re
 
   const response = await fresh.apiFetch('/api/home-memos');
   assert.equal(response.status, 200);
-  assert.equal(urls.length, 3, 'two same-origin attempts should be followed by one Netlify branch probe');
+  assert.equal(urls.length, 3, 'two same-origin attempts should be followed by one direct Render probe');
   assert.equal(urls[0], '/api/home-memos');
   assert.equal(urls[1], '/api/home-memos');
   assert.equal(urls[2], `${fresh.DIRECT_BACKEND}/home-memos`);
@@ -215,7 +215,7 @@ test('a retryable Netlify 503 safely probes the Netlify branch deploy for GET re
   assert.equal(fresh.getCloudSyncState().state, 'online');
 });
 
-test('retryable Netlify HTTP 500 safely probes the Netlify branch deploy for GET reads', async () => {
+test('retryable Vercel-proxy HTTP 500 safely probes direct Render for GET reads', async () => {
   const fresh = await import(`../src/api.js?route-500-fallback=${Date.now()}`);
   storage.set('ourhome_token', 'test-token');
   fresh.clearOurHomePrivateCache();
@@ -237,7 +237,7 @@ test('retryable Netlify HTTP 500 safely probes the Netlify branch deploy for GET
 
   const response = await fresh.apiFetch('/api/home-memos');
   assert.equal(response.status, 200);
-  assert.equal(urls.length, 3, 'two Netlify attempts should be followed by one Netlify branch probe');
+  assert.equal(urls.length, 3, 'two Vercel attempts should be followed by one direct Render probe');
   assert.equal(urls[0], '/api/home-memos');
   assert.equal(urls[1], '/api/home-memos');
   assert.equal(urls[2], `${fresh.DIRECT_BACKEND}/home-memos`);
@@ -449,7 +449,7 @@ test('chat and session reads use their own device snapshot after both routes fai
   assert.deepEqual(await response.json(), [{ id: 1 }]);
 });
 
-test('a failed same-origin GET may pin the page session to the Netlify branch deploy', async () => {
+test('a failed same-origin GET may pin the page session to direct Render', async () => {
   const urls = [];
   globalThis.fetch = async url => {
     urls.push(String(url));
@@ -589,9 +589,9 @@ test('read requests use a finite timeout without changing mutation retry semanti
   assert.doesNotMatch(source, /await Promise\.all\(cacheWrites\)/);
 });
 
-test('Android Netlify primary keeps the Netlify branch deploy as a safe-read alternate', () => {
-  const primaryBase = 'https://extraordinary-praline-7f5873.netlify.app/api';
-  const alternateBase = 'https://main--extraordinary-praline-7f5873.netlify.app/api';
+test('Android Vercel primary keeps direct Render as a safe-read alternate', () => {
+  const primaryBase = 'https://ourhome-frontend.vercel.app/api';
+  const alternateBase = 'https://ourhome-backend.onrender.com';
   const url = `${primaryBase}/sessions/1/messages`;
 
   assert.equal(canUseAlternateBackend({
@@ -611,10 +611,10 @@ test('Android Netlify primary keeps the Netlify branch deploy as a safe-read alt
   }), false, 'identical primary and alternate routes are not a fallback');
 });
 
-test('Android build config uses the currently verified Netlify primary and branch backup', async () => {
+test('Android build config restores the Vercel primary and direct Render backup', async () => {
   const env = await readFile(new URL('../.env.android', import.meta.url), 'utf8');
-  assert.match(env, /^VITE_BACKEND_URL=https:\/\/extraordinary-praline-7f5873\.netlify\.app\/api\s*$/m);
-  assert.match(env, /^VITE_DIRECT_BACKEND_URL=https:\/\/main--extraordinary-praline-7f5873\.netlify\.app\/api\s*$/m);
+  assert.match(env, /^VITE_BACKEND_URL=https:\/\/ourhome-frontend\.vercel\.app\/api\s*$/m);
+  assert.match(env, /^VITE_DIRECT_BACKEND_URL=https:\/\/ourhome-backend\.onrender\.com\s*$/m);
 });
 
 test('cloud recheck bypasses HTTP validators and treats a 304 probe as reachable', async () => {
