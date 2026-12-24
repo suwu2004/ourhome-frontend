@@ -1,7 +1,7 @@
 name: Frontend CI
 
 permissions:
-  contents: write
+  contents: read
 
 on:
   push:
@@ -17,27 +17,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-        with:
-          ref: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
-      - name: Apply compatible security patches for this maintenance PR
-        if: github.event_name == 'pull_request' && github.event.pull_request.head.ref == 'fix/chat-long-timeout-relay-20261224' && github.event.pull_request.head.repo.full_name == github.repository
-        run: |
-          set -euo pipefail
-          npm install --save-dev --save-exact vite@8.4.4 --no-audit --no-fund
-          npm uninstall --save-dev @capacitor/assets --no-audit --no-fund
-          npm audit fix --no-fund || true
-          if ! git diff --quiet -- package.json package-lock.json; then
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add package.json package-lock.json
-            git commit -m "fix(deps): apply compatible security patches"
-            git push origin "HEAD:${GITHUB_HEAD_REF}"
-          fi
       - name: Report dependency audit findings
         if: always()
         run: |
