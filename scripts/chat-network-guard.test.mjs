@@ -299,7 +299,7 @@ for (const relayMode of ['relay', 'relay-cold']) {
   test(`Netlify Chat 504 retries through the idempotent relay (${relayMode})`, async () => {
     mode = relayMode;
     postCalls = 0;
-    globalThis.relayCalls = 0;
+    relayCalls = 0;
     const requestId = `chat-relay-${relayMode}-12345678`;
     const body = JSON.stringify({ session_id: 22, message: 'long generation', model: 'model-a' });
     const response = await globalThis.fetch('https://ourhome.example/api/chat', {
@@ -315,7 +315,7 @@ for (const relayMode of ['relay', 'relay-cold']) {
     assert.equal(response.status, 200);
     assert.equal(data.reply, 'relayed once');
     assert.equal(postCalls, relayMode === 'relay' ? 2 : 3);
-    assert.equal(globalThis.relayCalls, relayMode === 'relay' ? 1 : 2);
+    assert.equal(relayCalls, relayMode === 'relay' ? 1 : 2);
     assert.equal(guardTest.pendingSendFor(guardTest.chatRequestInfo('https://ourhome.example/api/chat', {
       method: 'POST', body,
     })), null);
