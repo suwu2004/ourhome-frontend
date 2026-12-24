@@ -370,19 +370,51 @@ function createRelayHedge(info, init, headers, delayMs = chatRelayHedgeDelayMs) 
 
 async function relayAfterPrimaryFailure(hedge, info, init, headers) {
   let response = hedge.started ? await hedge.promise : null;
-  if (!response) {
-    hedge.cancel();
-    response = await retryLongChatThroughRelay(info, init, headers);
+  if (response) {
+    let payload = null;
+    try { payload = await response.clone().json(); } catch { /* retry below */ }
+    if (response.ok || payload?.userMessage) return response;
   }
-  return response;
+  hedge.cancel();
+  return retryLongChatThroughRelay(info, init, headers);
+}
+
+async function isFinalRelayResponse(response) {
+  if (!response) return false;
+  if (response.ok) return true;
+  try {
+    const payload = await response.clone().json();
+    return Boolean(payload?.userMessage);
+  } catch {
+    return false;
+  }
 }
 
 async function guardedChatFetch(input, init, info, headers, requestId) {
   headers.set('X-OurHome-Request-Id', requestId);
   const relayHedge = createRelayHedge(info, init, headers);
+  const primaryPromise = nativeFetch(input, { ...init, headers }).then(
+    response => ({ source: 'primary', response }),
+    error => ({ source: 'primary-error', error }),
+  );
+  const relayWinnerPromise = relayHedge.promise
+    .then(async response => (
+      await isFinalRelayResponse(response)
+        ? { source: 'relay', response }
+        : new Promise(() => {})
+    ))
+    .catch(() => new Promise(() => {}));
+  const firstResult = await Promise.race([primaryPromise, relayWinnerPromise]);
+  if (firstResult.source === 'relay') {
+    relayHedge.cancel();
+    forgetPendingSend(info, requestId);
+    return firstResult.response;
+  }
+
   let response;
   try {
-    response = await nativeFetch(input, { ...init, headers });
+    if (firstResult.source === 'primary-error') throw firstResult.error;
+    response = firstResult.response;
   } catch (error) {
     // The primary edge may fail before or after the backend accepted the POST.
     // Reuse the exact request id, body and auth through the relay: the backend's
