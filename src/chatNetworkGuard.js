@@ -11,6 +11,8 @@ const MAX_PERSISTED_SENDS = 6;
 const DIRECT_BACKEND = String(import.meta.env?.VITE_DIRECT_BACKEND_URL || 'https://ourhome-backend.onrender.com').replace(/\/$/, '');
 const CHAT_RELAY_ORIGIN = 'https://ourhome-network-relay.onrender.com';
 const RELAY_COLD_START_RETRY_MS = 3500;
+const CHAT_RELAY_HEDGE_DELAY_MS = 18_000;
+let chatRelayHedgeDelayMs = CHAT_RELAY_HEDGE_DELAY_MS;
 const activeChatRequests = new Map();
 const nativeFetch = globalThis.fetch?.bind(globalThis);
 
@@ -305,26 +307,79 @@ async function recoverChatResponse(info, headers, requestId, originalError = nul
   throw error;
 }
 
-async function retryLongChatThroughRelay(info, init, headers) {
+async function retryLongChatThroughRelay(info, init, headers, signal = null) {
   if (init?.signal || !info?.url) return null;
   const relayUrl = new URL(`${info.url.pathname}${info.url.search}`, CHAT_RELAY_ORIGIN).toString();
   let response = null;
   for (let attempt = 0; attempt < 2; attempt += 1) {
     try {
       // Reuse the exact body, auth header and request id. Backend idempotency
-      // joins the in-flight Netlify request instead of starting another model call.
-      response = await nativeFetch(relayUrl, { ...init, headers });
+      // joins the in-flight primary request instead of starting another model call.
+      const relayInit = { ...init, headers };
+      if (signal) relayInit.signal = signal;
+      response = await nativeFetch(relayUrl, relayInit);
     } catch {
       return null;
     }
     if (response.status !== 503 || attempt > 0) return response;
+    if (signal?.aborted) return null;
     await wait(RELAY_COLD_START_RETRY_MS);
+  }
+  return response;
+}
+
+function createRelayHedge(info, init, headers, delayMs = chatRelayHedgeDelayMs) {
+  const inactive = { started: false, promise: Promise.resolve(null), cancel() {} };
+  if (init?.signal || !info?.url) return inactive;
+
+  let started = false;
+  let settled = false;
+  let timer = null;
+  let controller = null;
+  let finish = () => {};
+  const promise = new Promise(resolve => {
+    finish = value => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+    timer = setTimeout(async () => {
+      started = true;
+      controller = new AbortController();
+      let response = null;
+      try {
+        response = await retryLongChatThroughRelay(info, init, headers, controller.signal);
+      } catch {
+        response = null;
+      }
+      finish(response);
+    }, Math.max(0, Number(delayMs) || 0));
+  });
+
+  return {
+    get started() { return started; },
+    promise,
+    cancel() {
+      if (settled) return;
+      if (timer) clearTimeout(timer);
+      controller?.abort();
+      finish(null);
+    },
+  };
+}
+
+async function relayAfterPrimaryFailure(hedge, info, init, headers) {
+  let response = hedge.started ? await hedge.promise : null;
+  if (!response) {
+    hedge.cancel();
+    response = await retryLongChatThroughRelay(info, init, headers);
   }
   return response;
 }
 
 async function guardedChatFetch(input, init, info, headers, requestId) {
   headers.set('X-OurHome-Request-Id', requestId);
+  const relayHedge = createRelayHedge(info, init, headers);
   let response;
   try {
     response = await nativeFetch(input, { ...init, headers });
@@ -334,7 +389,7 @@ async function guardedChatFetch(input, init, info, headers, requestId) {
     // idempotency middleware joins/replays the original request instead of billing
     // for a second generation. If relay delivery is also uncertain, fall back to
     // history-only recovery as before.
-    const relayed = await retryLongChatThroughRelay(info, init, headers);
+    const relayed = await relayAfterPrimaryFailure(relayHedge, info, init, headers);
     if (relayed) {
       let relayBody = null;
       try { relayBody = await relayed.clone().json(); } catch { /* handled by history recovery */ }
@@ -351,6 +406,7 @@ async function guardedChatFetch(input, init, info, headers, requestId) {
   // be large, and this duplicate parse made the main Chat feel unnecessarily
   // sluggish after generation finished.
   if (response.ok) {
+    relayHedge.cancel();
     forgetPendingSend(info, requestId);
     return response;
   }
@@ -367,12 +423,13 @@ async function guardedChatFetch(input, init, info, headers, requestId) {
   // A structured backend generation error is final. It must not be hidden behind
   // a long delivery probe, and it must never trigger another model request.
   if (RELAYABLE_CHAT_STATUS.has(response.status) && !(jsonReadable && parsed?.userMessage)) {
-    const relayed = await retryLongChatThroughRelay(info, init, headers);
+    const relayed = await relayAfterPrimaryFailure(relayHedge, info, init, headers);
     if (relayed) {
       let relayBody = null;
       try { relayBody = await relayed.clone().json(); } catch { /* handled by recovery below */ }
       const relayHasFinalError = !relayed.ok && relayBody?.userMessage;
       if (relayed.ok || relayHasFinalError) {
+        relayHedge.cancel();
         forgetPendingSend(info, requestId);
         return relayed;
       }
@@ -382,6 +439,7 @@ async function guardedChatFetch(input, init, info, headers, requestId) {
     }
   }
 
+  relayHedge.cancel();
   if (!response.ok && jsonReadable && parsed?.userMessage) {
     forgetPendingSend(info, requestId);
     return response;
@@ -442,4 +500,10 @@ export const __chatNetworkGuardTest = {
   rememberPendingSend,
   forgetPendingSend,
   clearPersistedSendsForTest,
+  createRelayHedge,
+  setRelayHedgeDelayForTest(value) {
+    chatRelayHedgeDelayMs = Number.isFinite(Number(value))
+      ? Math.max(0, Number(value))
+      : CHAT_RELAY_HEDGE_DELAY_MS;
+  },
 };
