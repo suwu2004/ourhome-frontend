@@ -65,6 +65,10 @@ globalThis.fetch = async (input, init = {}) => {
         if (mode === 'network-relay') throw new TypeError('simulated mobile network drop');
         return new Response('{"error":"bad gateway"}', { status: 502, headers: { 'Content-Type': 'application/json' } });
       }
+      if (url.hostname === 'ourhome-frontend.vercel.app') {
+        vercelCalls += 1;
+        return new Response('{"error":"vercel proxy unavailable"}', { status: 504, headers: { 'Content-Type': 'application/json' } });
+      }
       if (url.hostname === 'ourhome-network-relay.onrender.com') {
         relayCalls += 1;
         const relayHeaders = new Headers(init.headers || undefined);
@@ -83,6 +87,10 @@ globalThis.fetch = async (input, init = {}) => {
     if (mode === 'relay-cold-long') {
       if (url.hostname === 'ourhome.example') {
         return new Response('{"error":"gateway timeout"}', { status: 504, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (url.hostname === 'ourhome-frontend.vercel.app') {
+        vercelCalls += 1;
+        return new Response('{"error":"vercel proxy unavailable"}', { status: 504, headers: { 'Content-Type': 'application/json' } });
       }
       if (url.hostname === 'ourhome-network-relay.onrender.com') {
         relayCalls += 1;
@@ -106,6 +114,10 @@ globalThis.fetch = async (input, init = {}) => {
     if (mode === 'relay' || mode === 'relay-cold') {
       if (url.hostname === 'ourhome.example') {
         return new Response('{"error":"gateway timeout"}', { status: 504, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (url.hostname === 'ourhome-frontend.vercel.app') {
+        vercelCalls += 1;
+        return new Response('{"error":"vercel proxy unavailable"}', { status: 504, headers: { 'Content-Type': 'application/json' } });
       }
       if (url.hostname === 'ourhome-network-relay.onrender.com') {
         relayCalls += 1;
@@ -208,7 +220,7 @@ test('Chat falls back to history recovery when both primary and relay transport 
     body: JSON.stringify({ session_id: 22, message: 'recover me', model: 'model-a' }),
   });
   const data = await response.json();
-  assert.equal(postCalls, 3, 'one primary attempt and two same-id relay attempts before history recovery');
+  assert.equal(postCalls, 4, 'one primary, one Vercel proxy, and two same-id Render relay attempts before history recovery');
   assert.equal(historyCalls, 1);
   assert.equal(data.reply, 'recovered reply');
   assert.equal(data.thinking, '我先核对这条消息的重点，再补回回复。');
@@ -370,7 +382,8 @@ test('a primary transport exception retries the same Chat request once through t
 
   assert.equal(response.status, 200);
   assert.equal(data.reply, 'relayed after route failure');
-  assert.equal(postCalls, 2, 'one primary attempt and one relay attempt');
+  assert.equal(postCalls, 3, 'one primary attempt, one Vercel proxy fallback, and one Render relay attempt');
+  assert.equal(vercelCalls, 1);
   assert.equal(relayCalls, 1);
   assert.equal(historyCalls, 0);
   assert.deepEqual(lastRelayRequest, {
@@ -401,7 +414,8 @@ test('a transient 502 response retries Chat through the relay without changing t
 
   assert.equal(response.status, 200);
   assert.equal(data.reply, 'relayed after route failure');
-  assert.equal(postCalls, 2);
+  assert.equal(postCalls, 3);
+  assert.equal(vercelCalls, 1);
   assert.equal(relayCalls, 1);
   assert.equal(historyCalls, 0);
   assert.equal(lastRelayRequest?.requestId, requestId);
@@ -430,7 +444,8 @@ test('a cold relay is retried through transport failures and transient 503s with
   assert.equal(response.status, 200);
   assert.equal(data.reply, 'relay recovered after cold start');
   assert.equal(relayCalls, 5, 'two connection errors and two 503s must be retried');
-  assert.equal(postCalls, 6, 'one primary request plus five same-id relay attempts');
+  assert.equal(vercelCalls, 1, 'the Vercel proxy is tried once before the Render cold-start retries');
+  assert.equal(postCalls, 7, 'one primary, one Vercel, and five same-id Render relay attempts');
   assert.equal(historyCalls, 0);
   assert.deepEqual(lastRelayRequest, {
     requestId,
