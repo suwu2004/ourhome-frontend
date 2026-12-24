@@ -9,11 +9,15 @@ const PERSISTED_SEND_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const PERSISTED_SEND_STORAGE_KEY = 'ourhome_chat_pending_sends:v1';
 const MAX_PERSISTED_SENDS = 6;
 const DIRECT_BACKEND = String(import.meta.env?.VITE_DIRECT_BACKEND_URL || 'https://ourhome-backend.onrender.com').replace(/\/$/, '');
+const CHAT_VERCEL_PROXY_ORIGIN = 'https://ourhome-frontend.vercel.app';
 const CHAT_RELAY_ORIGIN = 'https://ourhome-network-relay.onrender.com';
+const CHAT_VERCEL_PROXY_TIMEOUT_MS = 125_000;
+const CHAT_RELAY_PROXY_TIMEOUT_MS = 305_000;
 const DEFAULT_RELAY_COLD_START_RETRY_DELAYS_MS = [1500, 3000, 5000, 8000, 12000, 15000, 15000];
 let relayColdStartRetryDelaysMs = [...DEFAULT_RELAY_COLD_START_RETRY_DELAYS_MS];
 const RELAY_RETRYABLE_STATUS = new Set([502, 503, 504]);
-const CHAT_RELAY_HEDGE_DELAY_MS = 18_000;
+// Begin the 120-second Vercel proxy hedge well before Netlify's fixed 26-second cutoff.
+const CHAT_RELAY_HEDGE_DELAY_MS = 12_000;
 let chatRelayHedgeDelayMs = CHAT_RELAY_HEDGE_DELAY_MS;
 const activeChatRequests = new Map();
 const nativeFetch = globalThis.fetch?.bind(globalThis);
@@ -309,6 +313,30 @@ async function recoverChatResponse(info, headers, requestId, originalError = nul
   throw error;
 }
 
+async function retryLongChatThroughVercel(info, init, headers, signal = null) {
+  if (init?.signal || !info?.url) return null;
+  const rawPath = `${info.url.pathname}${info.url.search}`;
+  const path = rawPath.startsWith('/api/')
+    ? rawPath
+    : `/api${rawPath.startsWith('/') ? rawPath : `/${rawPath}`}`;
+  const url = new URL(path, CHAT_VERCEL_PROXY_ORIGIN).toString();
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal?.aborted) return null;
+  signal?.addEventListener('abort', abort, { once: true });
+  const timeout = setTimeout(abort, CHAT_VERCEL_PROXY_TIMEOUT_MS);
+  try {
+    // Vercel's external rewrite supports a 120-second proxy wait, versus
+    // Netlify's fixed 26-second rewrite cutoff. Keep the exact request identity.
+    return await nativeFetch(url, { ...init, headers, signal: controller.signal });
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener('abort', abort);
+  }
+}
+
 async function retryLongChatThroughRelay(info, init, headers, signal = null) {
   if (init?.signal || !info?.url) return null;
   const relayUrl = new URL(`${info.url.pathname}${info.url.search}`, CHAT_RELAY_ORIGIN).toString();
@@ -319,13 +347,19 @@ async function retryLongChatThroughRelay(info, init, headers, signal = null) {
   // of abandoning the relay after one network error or one 503.
   for (let attempt = 0; attempt <= relayColdStartRetryDelaysMs.length; attempt += 1) {
     if (signal?.aborted) return null;
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    if (signal?.aborted) return null;
+    signal?.addEventListener('abort', abort, { once: true });
+    const timeout = setTimeout(abort, CHAT_RELAY_PROXY_TIMEOUT_MS);
     try {
-      const relayInit = { ...init, headers };
-      if (signal) relayInit.signal = signal;
-      response = await nativeFetch(relayUrl, relayInit);
+      response = await nativeFetch(relayUrl, { ...init, headers, signal: controller.signal });
     } catch {
       response = null;
       if (signal?.aborted) return null;
+    } finally {
+      clearTimeout(timeout);
+      signal?.removeEventListener('abort', abort);
     }
 
     if (response) {
@@ -364,7 +398,7 @@ function createRelayHedge(info, init, headers, delayMs = chatRelayHedgeDelayMs) 
       controller = new AbortController();
       let response = null;
       try {
-        response = await retryLongChatThroughRelay(info, init, headers, controller.signal);
+        response = await retryLongChatThroughVercel(info, init, headers, controller.signal);
       } catch {
         response = null;
       }
@@ -549,6 +583,7 @@ export const __chatNetworkGuardTest = {
   forgetPendingSend,
   clearPersistedSendsForTest,
   createRelayHedge,
+  retryLongChatThroughVercel,
   setRelayHedgeDelayForTest(value) {
     chatRelayHedgeDelayMs = Number.isFinite(Number(value))
       ? Math.max(0, Number(value))
