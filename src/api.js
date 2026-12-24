@@ -82,12 +82,20 @@ function wait(ms) {
 
 const CHAT_RELAY_ORIGIN = 'https://ourhome-network-relay.onrender.com';
 const RELAY_COLD_START_RETRY_MS = 1200;
-const IDEMPOTENT_GENERATION_PATH = /^\\/api\\/(?:chat\\/regenerate|messages\\/[^/]+\\/edit-and-regenerate|theater\\/books\\/[^/]+\\/chat|theater\\/books\\/[^/]+\\/messages\\/[^/]+\\/regenerate)\\/?$/;
+function isIdempotentGenerationPath(pathname) {
+  const parts = String(pathname || '').split('/').filter(Boolean);
+  return (
+    (parts.length === 3 && parts[0] === 'api' && parts[1] === 'chat' && parts[2] === 'regenerate')
+    || (parts.length === 4 && parts[0] === 'api' && parts[1] === 'messages' && parts[3] === 'edit-and-regenerate')
+    || (parts.length === 5 && parts[0] === 'api' && parts[1] === 'theater' && parts[2] === 'books' && parts[4] === 'chat')
+    || (parts.length === 7 && parts[0] === 'api' && parts[1] === 'theater' && parts[2] === 'books' && parts[4] === 'messages' && parts[6] === 'regenerate')
+  );
+}
 
 async function retryGenerationViaRelay(url, options, headers, originalResponse) {
   if (requestMethod(options) !== 'POST' || options.signal) return originalResponse;
   const parsed = parsedUrl(url);
-  if (!parsed || !IDEMPOTENT_GENERATION_PATH.test(parsed.pathname)) return originalResponse;
+  if (!parsed || !isIdempotentGenerationPath(parsed.pathname)) return originalResponse;
 
   // Backend chat-generation routes reserve X-OurHome-Request-Id for one hour.
   // Repeating this exact request through the long-lived relay joins the original
