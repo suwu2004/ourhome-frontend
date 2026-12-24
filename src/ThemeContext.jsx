@@ -102,8 +102,18 @@ export function ThemeProvider({ children }) {
   useEffect(() => {
     refreshTheme();
     const handleAuthChanged = () => refreshTheme({ refreshAssets: true });
+    const handleConnectivityRestored = () => {
+      if (document.visibilityState !== 'visible') return;
+      refreshTheme({ refreshAssets: true });
+    };
     window.addEventListener('ourhome-auth-changed', handleAuthChanged);
-    return () => window.removeEventListener('ourhome-auth-changed', handleAuthChanged);
+    window.addEventListener('online', handleConnectivityRestored);
+    window.addEventListener('ourhome-api-route', handleConnectivityRestored);
+    return () => {
+      window.removeEventListener('ourhome-auth-changed', handleAuthChanged);
+      window.removeEventListener('online', handleConnectivityRestored);
+      window.removeEventListener('ourhome-api-route', handleConnectivityRestored);
+    };
   }, [refreshTheme]);
 
   useEffect(() => {
