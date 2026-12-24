@@ -724,3 +724,96 @@ test('chat regeneration 504 uses the long relay and retries one cold-start 503 w
   assert.ok(seen.every(item => item.requestId === requestId));
   assert.ok(seen.every(item => item.body === body));
 });
+
+test('an idempotent generation POST uses the relay after the primary transport throws', async () => {
+  const fresh = await import(`../src/api.js?generation-network-relay=${Date.now()}`);
+  storage.set('ourhome_token', 'test-token');
+  const requestId = 'generation-network-relay-12345678';
+  const body = JSON.stringify({ session_id: 22, model: 'model-a' });
+  const seen = [];
+
+  globalThis.fetch = async (url, options = {}) => {
+    const headers = new Headers(options.headers || {});
+    seen.push({
+      url: String(url),
+      method: String(options.method || 'GET').toUpperCase(),
+      requestId: headers.get('X-OurHome-Request-Id'),
+      authorization: headers.get('Authorization'),
+      body: options.body || '',
+    });
+    if (String(url) === '/api/chat/regenerate') throw new TypeError('mobile transport disconnected');
+    if (String(url) === 'https://ourhome-network-relay.onrender.com/api/chat/regenerate') {
+      return new Response('{"reply":"recovered through relay"}', {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    throw new Error(`unexpected URL ${url}`);
+  };
+
+  const response = await fresh.apiFetch('/api/chat/regenerate', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-OurHome-Request-Id': requestId,
+    },
+    body,
+  });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { reply: 'recovered through relay' });
+  assert.equal(seen.length, 2);
+  assert.equal(seen[0].url, '/api/chat/regenerate');
+  assert.equal(seen[1].url, 'https://ourhome-network-relay.onrender.com/api/chat/regenerate');
+  assert.ok(seen.every(item => item.method === 'POST'));
+  assert.ok(seen.every(item => item.requestId === requestId));
+  assert.ok(seen.every(item => item.authorization === 'Bearer test-token'));
+  assert.ok(seen.every(item => item.body === body));
+});
+
+test('idempotent generation POST uses the relay for a transient HTTP 502', async () => {
+  const fresh = await import(`../src/api.js?generation-502-relay=${Date.now()}`);
+  storage.set('ourhome_token', 'test-token');
+  const requestId = 'generation-502-relay-12345678';
+  const body = JSON.stringify({ session_id: 22, model: 'model-a' });
+  const seen = [];
+
+  globalThis.fetch = async (url, options = {}) => {
+    const headers = new Headers(options.headers || {});
+    seen.push({
+      url: String(url),
+      requestId: headers.get('X-OurHome-Request-Id'),
+      body: options.body || '',
+    });
+    if (String(url) === '/api/chat/regenerate') {
+      return new Response('{"error":"bad gateway"}', {
+        status: 502,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (String(url) === 'https://ourhome-network-relay.onrender.com/api/chat/regenerate') {
+      return new Response('{"reply":"recovered after 502"}', {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    throw new Error(`unexpected URL ${url}`);
+  };
+
+  const response = await fresh.apiFetch('/api/chat/regenerate', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-OurHome-Request-Id': requestId,
+    },
+    body,
+  });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { reply: 'recovered after 502' });
+  assert.equal(seen.length, 2);
+  assert.equal(seen[0].url, '/api/chat/regenerate');
+  assert.equal(seen[1].url, 'https://ourhome-network-relay.onrender.com/api/chat/regenerate');
+  assert.ok(seen.every(item => item.requestId === requestId));
+  assert.ok(seen.every(item => item.body === body));
+});
