@@ -12,6 +12,7 @@ let historyReasoning = 'native thought';
 let postCalls = 0;
 let historyCalls = 0;
 let relayCalls = 0;
+let vercelCalls = 0;
 let lastRelayRequest = null;
 const storageValues = new Map();
 
@@ -44,15 +45,15 @@ globalThis.fetch = async (input, init = {}) => {
         await new Promise(resolve => setTimeout(resolve, 80));
         return new Response('upstream timed out', { status: 504 });
       }
-      if (url.hostname === 'ourhome-network-relay.onrender.com') {
-        relayCalls += 1;
-        const relayHeaders = new Headers(init.headers || undefined);
+      if (url.hostname === 'ourhome-frontend.vercel.app') {
+        vercelCalls += 1;
+        const proxyHeaders = new Headers(init.headers || undefined);
         lastRelayRequest = {
-          requestId: relayHeaders.get('X-OurHome-Request-Id'),
-          authorization: relayHeaders.get('Authorization'),
+          requestId: proxyHeaders.get('X-OurHome-Request-Id'),
+          authorization: proxyHeaders.get('Authorization'),
           body: init.body,
         };
-        return new Response(JSON.stringify({ reply: 'hedged through relay', id: 90 }), {
+        return new Response(JSON.stringify({ reply: 'hedged through Vercel proxy', id: 90 }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -139,7 +140,7 @@ const { __chatNetworkGuardTest: guardTest } = await import(`../src/chatNetworkGu
 
 test.afterEach(() => {
   historyReasoning = 'native thought';
-  guardTest.setRelayHedgeDelayForTest(18_000);
+  guardTest.setRelayHedgeDelayForTest(12_000);
   guardTest.setRelayRetryDelaysForTest();
   guardTest.clearPersistedSendsForTest();
 });
@@ -291,6 +292,7 @@ test('a slow primary is rescued by the same idempotent request through the relay
   mode = 'hedge';
   postCalls = 0;
   relayCalls = 0;
+  vercelCalls = 0;
   historyCalls = 0;
   lastRelayRequest = null;
   guardTest.setRelayHedgeDelayForTest(10);
@@ -310,10 +312,11 @@ test('a slow primary is rescued by the same idempotent request through the relay
   const data = await response.json();
 
   assert.equal(response.status, 200);
-  assert.equal(data.reply, 'hedged through relay');
-  assert.ok(elapsed < 70, `relay should win before the simulated 80ms primary timeout (elapsed ${elapsed}ms)`);
-  assert.equal(postCalls, 2, 'one primary attempt and one idempotent relay attempt');
-  assert.equal(relayCalls, 1);
+  assert.equal(data.reply, 'hedged through Vercel proxy');
+  assert.ok(elapsed < 70, `Vercel proxy should win before the simulated 80ms Netlify timeout (elapsed ${elapsed}ms)`);
+  assert.equal(postCalls, 2, 'one Netlify attempt and one idempotent Vercel proxy attempt');
+  assert.equal(vercelCalls, 1);
+  assert.equal(relayCalls, 0);
   assert.equal(historyCalls, 0);
   assert.deepEqual(lastRelayRequest, {
     requestId,
