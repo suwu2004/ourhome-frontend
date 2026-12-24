@@ -39,6 +39,26 @@ globalThis.fetch = async (input, init = {}) => {
   if (method === 'POST' && /\/api\/chat\/?$/.test(url.pathname)) {
     postCalls += 1;
     if (mode === 'recover') throw new TypeError('simulated mobile network drop');
+    if (mode === 'hedge') {
+      if (url.hostname === 'ourhome.example') {
+        await new Promise(resolve => setTimeout(resolve, 80));
+        return new Response('upstream timed out', { status: 504 });
+      }
+      if (url.hostname === 'ourhome-network-relay.onrender.com') {
+        relayCalls += 1;
+        const relayHeaders = new Headers(init.headers || undefined);
+        lastRelayRequest = {
+          requestId: relayHeaders.get('X-OurHome-Request-Id'),
+          authorization: relayHeaders.get('Authorization'),
+          body: init.body,
+        };
+        return new Response(JSON.stringify({ reply: 'hedged through relay', id: 90 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      throw new Error(`unexpected Chat POST host ${url.hostname}`);
+    }
     if (mode === 'network-relay' || mode === 'status-relay') {
       if (url.hostname === 'ourhome.example') {
         if (mode === 'network-relay') throw new TypeError('simulated mobile network drop');
@@ -96,6 +116,7 @@ const { __chatNetworkGuardTest: guardTest } = await import(`../src/chatNetworkGu
 
 test.afterEach(() => {
   historyReasoning = 'native thought';
+  guardTest.setRelayHedgeDelayForTest(18_000);
   guardTest.clearPersistedSendsForTest();
 });
 
@@ -235,6 +256,65 @@ test('after a completed turn clears its refresh marker, the same text can be int
   assert.equal(postCalls, 1);
   assert.equal(historyCalls, 0);
   assert.equal(guardTest.pendingSendFor(guardTest.chatRequestInfo('https://ourhome.example/api/chat', options)), null);
+});
+
+test('a slow primary is rescued by the same idempotent request through the relay before Netlify times out', async () => {
+  mode = 'hedge';
+  postCalls = 0;
+  relayCalls = 0;
+  historyCalls = 0;
+  lastRelayRequest = null;
+  guardTest.setRelayHedgeDelayForTest(10);
+  const requestId = 'chat-hedge-early-12345678';
+  const body = JSON.stringify({ session_id: 22, message: 'finish before the edge timeout', model: 'model-a' });
+  const startedAt = Date.now();
+  const response = await globalThis.fetch('https://ourhome.example/api/chat', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer test',
+      'X-OurHome-Request-Id': requestId,
+    },
+    body,
+  });
+  const elapsed = Date.now() - startedAt;
+  const data = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(data.reply, 'hedged through relay');
+  assert.ok(elapsed < 70, `relay should win before the simulated 80ms primary timeout (elapsed ${elapsed}ms)`);
+  assert.equal(postCalls, 2, 'one primary attempt and one idempotent relay attempt');
+  assert.equal(relayCalls, 1);
+  assert.equal(historyCalls, 0);
+  assert.deepEqual(lastRelayRequest, {
+    requestId,
+    authorization: 'Bearer test',
+    body,
+  });
+});
+
+test('a fast successful primary cancels the scheduled relay hedge', async () => {
+  mode = 'dedupe';
+  postCalls = 0;
+  relayCalls = 0;
+  historyCalls = 0;
+  guardTest.setRelayHedgeDelayForTest(100);
+  const response = await globalThis.fetch('https://ourhome.example/api/chat', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer test',
+      'X-OurHome-Request-Id': 'chat-primary-wins-12345678',
+    },
+    body: JSON.stringify({ session_id: 22, message: 'primary is healthy', model: 'model-a' }),
+  });
+  const data = await response.json();
+
+  await new Promise(resolve => setTimeout(resolve, 120));
+  assert.equal(data.reply, 'only once');
+  assert.equal(postCalls, 1);
+  assert.equal(relayCalls, 0);
+  assert.equal(historyCalls, 0);
 });
 
 test('a primary transport exception retries the same Chat request once through the idempotent relay', async () => {
