@@ -81,7 +81,7 @@ function wait(ms) {
 }
 
 const CHAT_RELAY_ORIGIN = 'https://ourhome-network-relay.onrender.com';
-const RELAY_COLD_START_RETRY_MS = 1200;
+const RELAY_COLD_START_RETRY_MS = 3500;
 const RELAYABLE_GENERATION_STATUS = new Set([502, 503, 504]);
 function isIdempotentGenerationPath(pathname) {
   const parts = String(pathname || '').split('/').filter(Boolean);
