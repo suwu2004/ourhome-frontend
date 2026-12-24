@@ -2,27 +2,9 @@ import { useState } from 'react';
 import { BACKEND, DIRECT_BACKEND } from './api.js';
 
 const PROBE_TIMEOUT_MS = 8000;
-
-function backendProviderLabel(value) {
-  try {
-    const url = new URL(value, globalThis.location?.href || 'https://ourhome.local');
-    if (url.hostname.endsWith('netlify.app')) return 'Netlify';
-    if (url.hostname.endsWith('onrender.com')) return 'Render';
-    if (url.hostname.endsWith('vercel.app')) return 'Vercel';
-  } catch {
-    // Keep a neutral label for relative or custom backend URLs.
-  }
-  return '当前配置';
-}
-
-const PROBE_TIMEOUT_MS = 8000;
 const RELAY_PROBE_TIMEOUT_MS = 20_000;
 const RENDER_BACKEND_ORIGIN = 'https://ourhome-backend.onrender.com';
 const NETWORK_RELAY_ORIGIN = 'https://ourhome-network-relay.onrender.com';
-
-function backendProviderLabel(value) {ort { BACKEND, DIRECT_BACKEND } from './api.js';
-
-const PROBE_TIMEOUT_MS = 8000;
 
 function backendProviderLabel(value) {
   try {
