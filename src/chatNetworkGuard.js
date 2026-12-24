@@ -8,6 +8,8 @@ const PERSISTED_SEND_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const PERSISTED_SEND_STORAGE_KEY = 'ourhome_chat_pending_sends:v1';
 const MAX_PERSISTED_SENDS = 6;
 const DIRECT_BACKEND = String(import.meta.env?.VITE_DIRECT_BACKEND_URL || 'https://ourhome-backend.onrender.com').replace(/\/$/, '');
+const CHAT_RELAY_ORIGIN = 'https://ourhome-network-relay.onrender.com';
+const RELAY_COLD_START_RETRY_MS = 1200;
 const activeChatRequests = new Map();
 const nativeFetch = globalThis.fetch?.bind(globalThis);
 
@@ -302,6 +304,24 @@ async function recoverChatResponse(info, headers, requestId, originalError = nul
   throw error;
 }
 
+async function retryLongChatThroughRelay(info, init, headers) {
+  if (init?.signal || !info?.url) return null;
+  const relayUrl = new URL(`${info.url.pathname}${info.url.search}`, CHAT_RELAY_ORIGIN).toString();
+  let response = null;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      // Reuse the exact body, auth header and request id. Backend idempotency
+      // joins the in-flight Netlify request instead of starting another model call.
+      response = await nativeFetch(relayUrl, { ...init, headers });
+    } catch {
+      return null;
+    }
+    if (response.status !== 503 || attempt > 0) return response;
+    await wait(RELAY_COLD_START_RETRY_MS);
+  }
+  return response;
+}
+
 async function guardedChatFetch(input, init, info, headers, requestId) {
   headers.set('X-OurHome-Request-Id', requestId);
   let response;
@@ -331,6 +351,22 @@ async function guardedChatFetch(input, init, info, headers, requestId) {
 
   // A structured backend generation error is final. It must not be hidden behind
   // a long delivery probe, and it must never trigger another model request.
+  if (response.status === 504) {
+    const relayed = await retryLongChatThroughRelay(info, init, headers);
+    if (relayed) {
+      let relayBody = null;
+      try { relayBody = await relayed.clone().json(); } catch { /* handled by recovery below */ }
+      const relayHasFinalError = !relayed.ok && relayBody?.userMessage;
+      if (relayed.ok || relayHasFinalError) {
+        forgetPendingSend(info, requestId);
+        return relayed;
+      }
+      response = relayed;
+      parsed = relayBody;
+      jsonReadable = Boolean(relayBody);
+    }
+  }
+
   if (!response.ok && jsonReadable && parsed?.userMessage) {
     forgetPendingSend(info, requestId);
     return response;
