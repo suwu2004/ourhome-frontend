@@ -82,6 +82,7 @@ function wait(ms) {
 
 const CHAT_RELAY_ORIGIN = 'https://ourhome-network-relay.onrender.com';
 const RELAY_COLD_START_RETRY_MS = 1200;
+const RELAYABLE_GENERATION_STATUS = new Set([502, 503, 504]);
 function isIdempotentGenerationPath(pathname) {
   const parts = String(pathname || '').split('/').filter(Boolean);
   return (
@@ -537,11 +538,22 @@ export async function apiFetch(url, options = {}) {
       // Only idempotent reads get one quiet retry. Writes, Chat sends and model calls
       // remain strictly single-shot so a network wobble can never duplicate data or cost.
       response = await fetchWithSafeReadRetry(requestUrl, options, headers);
-      if (response.status === 504) {
+      if (RELAYABLE_GENERATION_STATUS.has(response.status)) {
         response = await retryGenerationViaRelay(requestUrl, options, headers, response);
       }
     } catch (error) {
       primaryError = error;
+      // Generation endpoints have server-side request-id idempotency. If the
+      // primary transport drops before returning an HTTP status, replay the exact
+      // request through the long-lived relay rather than falling straight to UI recovery.
+      if (requestMethod(options) === 'POST'
+        && isIdempotentGenerationPath(parsedUrl(requestUrl)?.pathname)) {
+        const relayed = await retryGenerationViaRelay(requestUrl, options, headers, null);
+        if (relayed) {
+          response = relayed;
+          primaryError = null;
+        }
+      }
     }
   }
 
