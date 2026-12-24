@@ -272,6 +272,33 @@ test('network wobble on GET gets one quiet retry', async () => {
   assert.deepEqual(await response.json(), [{ id: 1 }]);
 });
 
+test('a hard read timeout fails over immediately instead of retrying the same route', async () => {
+  const fresh = await import(`../src/api.js?hard-timeout-fallback=${Date.now()}`);
+  storage.set('ourhome_token', 'test-token');
+  fresh.clearOurHomePrivateCache();
+
+  const urls = [];
+  globalThis.fetch = async url => {
+    urls.push(String(url));
+    if (urls.length === 1) {
+      const error = new Error('primary route timed out');
+      error.code = 'OURHOME_READ_TIMEOUT';
+      throw error;
+    }
+    return new Response('[]', {
+      status: 200,
+      headers: { 'Content-Type': 'application/json' },
+    });
+  };
+
+  const response = await fresh.apiFetch('/api/sessions');
+  assert.equal(response.status, 200);
+  assert.equal(urls.length, 2, 'a hard timeout should move directly to the alternate route');
+  assert.equal(urls[0], '/api/sessions');
+  assert.equal(urls[1], `${fresh.DIRECT_BACKEND}/sessions`);
+  assert.equal(fresh.getApiRouteState().mode, 'alternate-backend');
+});
+
 test('small home reads can fall back to the last successful sync after both routes fail', async () => {
   storage.set('ourhome_token', 'test-token');
   globalThis.fetch = async () => new Response('[{"id":"memo-1","content":"爱你"}]', {
