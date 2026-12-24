@@ -5,8 +5,16 @@ import { readFile } from 'node:fs/promises';
 const source = await readFile(new URL('../src/NetworkDiagnostics.jsx', import.meta.url), 'utf8');
 const packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 
-test('network diagnostics probe the configured Netlify routes sequentially with bounded timeouts', () => {
+test('network diagnostics probe app routes, direct Render and relay upstream sequentially', () => {
   assert.match(source, /PROBE_TIMEOUT_MS = 8000/);
+  assert.match(source, /RELAY_PROBE_TIMEOUT_MS = 20_000/);
+  assert.match(source, /RENDER_BACKEND_ORIGIN = 'https:\/\/ourhome-backend\.onrender\.com'/);
+  assert.match(source, /NETWORK_RELAY_ORIGIN = 'https:\/\/ourhome-network-relay\.onrender\.com'/);
+  assert.match(source, /id: 'primary'/);
+  assert.match(source, /id: 'backup'/);
+  assert.match(source, /id: 'render-direct'/);
+  assert.match(source, /id: 'relay-upstream'/);
+  assert.match(source, /\/api\/health/);
   assert.match(source, /for \(const target of TARGETS\)/);
   assert.match(source, /ourhome_probe/);
   assert.match(source, /cache: 'no-store'/);
@@ -19,7 +27,7 @@ test('network diagnostics do not issue duplicate no-CORS or unbounded native HTT
   assert.doesNotMatch(source, /CapacitorHttp/);
   assert.doesNotMatch(source, /probeNativeTransport/);
   assert.doesNotMatch(source, /probeOpaqueTransport/);
-  assert.match(source, /最多等待 8 秒/);
+  assert.match(source, /普通入口最多等待 8 秒，Relay 最多等待 20 秒/);
   assert.match(source, /本次探测未完成/);
   assert.match(source, /不等于应用的所有 API 都不可达/);
 });

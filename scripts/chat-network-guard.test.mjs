@@ -11,6 +11,8 @@ let historyMessage = 'recover me';
 let historyReasoning = 'native thought';
 let postCalls = 0;
 let historyCalls = 0;
+let relayCalls = 0;
+let lastRelayRequest = null;
 const storageValues = new Map();
 
 Object.defineProperty(globalThis, 'location', {
@@ -37,13 +39,33 @@ globalThis.fetch = async (input, init = {}) => {
   if (method === 'POST' && /\/api\/chat\/?$/.test(url.pathname)) {
     postCalls += 1;
     if (mode === 'recover') throw new TypeError('simulated mobile network drop');
+    if (mode === 'network-relay' || mode === 'status-relay') {
+      if (url.hostname === 'ourhome.example') {
+        if (mode === 'network-relay') throw new TypeError('simulated mobile network drop');
+        return new Response('{"error":"bad gateway"}', { status: 502, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (url.hostname === 'ourhome-network-relay.onrender.com') {
+        relayCalls += 1;
+        const relayHeaders = new Headers(init.headers || undefined);
+        lastRelayRequest = {
+          requestId: relayHeaders.get('X-OurHome-Request-Id'),
+          authorization: relayHeaders.get('Authorization'),
+          body: init.body,
+        };
+        return new Response(JSON.stringify({ reply: 'relayed after route failure', id: 89 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      throw new Error(`unexpected Chat POST host ${url.hostname}`);
+    }
     if (mode === 'relay' || mode === 'relay-cold') {
       if (url.hostname === 'ourhome.example') {
         return new Response('{"error":"gateway timeout"}', { status: 504, headers: { 'Content-Type': 'application/json' } });
       }
       if (url.hostname === 'ourhome-network-relay.onrender.com') {
-        globalThis.relayCalls = (globalThis.relayCalls || 0) + 1;
-        if (mode === 'relay-cold' && globalThis.relayCalls === 1) {
+        relayCalls += 1;
+        if (mode === 'relay-cold' && relayCalls === 1) {
           return new Response('{"error":"waking"}', { status: 503, headers: { 'Content-Type': 'application/json' } });
         }
         return new Response(JSON.stringify({ reply: 'relayed once', id: 88 }), {
@@ -119,7 +141,7 @@ test('recovery history requests are bounded to the newest 500 messages', () => {
   assert.equal(sameRoute.searchParams.get('limit'), '500');
 });
 
-test('a lost Chat response is recovered with GET only and never POSTed twice', async () => {
+test('Chat falls back to history recovery when both primary and relay transport attempts fail', async () => {
   mode = 'recover';
   historyReasoning = '【OurHome可见思考摘要v1】: 我先核对这条消息的重点，再补回回复。';
   historyMessage = 'recover me';
@@ -135,7 +157,7 @@ test('a lost Chat response is recovered with GET only and never POSTed twice', a
     body: JSON.stringify({ session_id: 22, message: 'recover me', model: 'model-a' }),
   });
   const data = await response.json();
-  assert.equal(postCalls, 1);
+  assert.equal(postCalls, 2, 'one idempotent attempt on the primary and one on the relay');
   assert.equal(historyCalls, 1);
   assert.equal(data.reply, 'recovered reply');
   assert.equal(data.thinking, '我先核对这条消息的重点，再补回回复。');
@@ -215,11 +237,69 @@ test('after a completed turn clears its refresh marker, the same text can be int
   assert.equal(guardTest.pendingSendFor(guardTest.chatRequestInfo('https://ourhome.example/api/chat', options)), null);
 });
 
+test('a primary transport exception retries the same Chat request once through the idempotent relay', async () => {
+  mode = 'network-relay';
+  postCalls = 0;
+  relayCalls = 0;
+  historyCalls = 0;
+  lastRelayRequest = null;
+  const requestId = 'chat-network-relay-12345678';
+  const body = JSON.stringify({ session_id: 22, message: 'recover by relay', model: 'model-a' });
+  const response = await globalThis.fetch('https://ourhome.example/api/chat', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer test',
+      'X-OurHome-Request-Id': requestId,
+    },
+    body,
+  });
+  const data = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(data.reply, 'relayed after route failure');
+  assert.equal(postCalls, 2, 'one primary attempt and one relay attempt');
+  assert.equal(relayCalls, 1);
+  assert.equal(historyCalls, 0);
+  assert.deepEqual(lastRelayRequest, {
+    requestId,
+    authorization: 'Bearer test',
+    body,
+  });
+});
+
+test('a transient 502 response retries Chat through the relay without changing the request id', async () => {
+  mode = 'status-relay';
+  postCalls = 0;
+  relayCalls = 0;
+  historyCalls = 0;
+  lastRelayRequest = null;
+  const requestId = 'chat-status-relay-12345678';
+  const body = JSON.stringify({ session_id: 22, message: 'recover from gateway 502', model: 'model-a' });
+  const response = await globalThis.fetch('https://ourhome.example/api/chat', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer test',
+      'X-OurHome-Request-Id': requestId,
+    },
+    body,
+  });
+  const data = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(data.reply, 'relayed after route failure');
+  assert.equal(postCalls, 2);
+  assert.equal(relayCalls, 1);
+  assert.equal(historyCalls, 0);
+  assert.equal(lastRelayRequest?.requestId, requestId);
+});
+
 for (const relayMode of ['relay', 'relay-cold']) {
   test(`Netlify Chat 504 retries through the idempotent relay (${relayMode})`, async () => {
     mode = relayMode;
     postCalls = 0;
-    globalThis.relayCalls = 0;
+    relayCalls = 0;
     const requestId = `chat-relay-${relayMode}-12345678`;
     const body = JSON.stringify({ session_id: 22, message: 'long generation', model: 'model-a' });
     const response = await globalThis.fetch('https://ourhome.example/api/chat', {
@@ -235,7 +315,7 @@ for (const relayMode of ['relay', 'relay-cold']) {
     assert.equal(response.status, 200);
     assert.equal(data.reply, 'relayed once');
     assert.equal(postCalls, relayMode === 'relay' ? 2 : 3);
-    assert.equal(globalThis.relayCalls, relayMode === 'relay' ? 1 : 2);
+    assert.equal(relayCalls, relayMode === 'relay' ? 1 : 2);
     assert.equal(guardTest.pendingSendFor(guardTest.chatRequestInfo('https://ourhome.example/api/chat', {
       method: 'POST', body,
     })), null);

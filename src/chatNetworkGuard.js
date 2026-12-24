@@ -1,6 +1,7 @@
 import { readStoredThinkingSummary } from './appHelpers.js';
 
 const RETRYABLE_CHAT_STATUS = new Set([408, 425, 429, 500, 502, 503, 504]);
+const RELAYABLE_CHAT_STATUS = new Set([502, 503, 504]);
 const RECOVERY_WINDOW_MS = 5 * 60 * 1000;
 // Keep an unfinished-send marker across long Android WebView pauses and process eviction.
 // Recovery with an existing marker performs history GETs only; it never repeats the paid Chat POST.
@@ -9,7 +10,7 @@ const PERSISTED_SEND_STORAGE_KEY = 'ourhome_chat_pending_sends:v1';
 const MAX_PERSISTED_SENDS = 6;
 const DIRECT_BACKEND = String(import.meta.env?.VITE_DIRECT_BACKEND_URL || 'https://ourhome-backend.onrender.com').replace(/\/$/, '');
 const CHAT_RELAY_ORIGIN = 'https://ourhome-network-relay.onrender.com';
-const RELAY_COLD_START_RETRY_MS = 1200;
+const RELAY_COLD_START_RETRY_MS = 3500;
 const activeChatRequests = new Map();
 const nativeFetch = globalThis.fetch?.bind(globalThis);
 
@@ -328,6 +329,20 @@ async function guardedChatFetch(input, init, info, headers, requestId) {
   try {
     response = await nativeFetch(input, { ...init, headers });
   } catch (error) {
+    // The primary edge may fail before or after the backend accepted the POST.
+    // Reuse the exact request id, body and auth through the relay: the backend's
+    // idempotency middleware joins/replays the original request instead of billing
+    // for a second generation. If relay delivery is also uncertain, fall back to
+    // history-only recovery as before.
+    const relayed = await retryLongChatThroughRelay(info, init, headers);
+    if (relayed) {
+      let relayBody = null;
+      try { relayBody = await relayed.clone().json(); } catch { /* handled by history recovery */ }
+      if (relayed.ok || (!relayed.ok && relayBody?.userMessage)) {
+        forgetPendingSend(info, requestId);
+        return relayed;
+      }
+    }
     return recoverChatResponse(info, headers, requestId, error);
   }
 
@@ -351,7 +366,7 @@ async function guardedChatFetch(input, init, info, headers, requestId) {
 
   // A structured backend generation error is final. It must not be hidden behind
   // a long delivery probe, and it must never trigger another model request.
-  if (response.status === 504) {
+  if (RELAYABLE_CHAT_STATUS.has(response.status) && !(jsonReadable && parsed?.userMessage)) {
     const relayed = await retryLongChatThroughRelay(info, init, headers);
     if (relayed) {
       let relayBody = null;
