@@ -188,6 +188,9 @@ test('recovery history requests are bounded to the newest 500 messages', () => {
 
 test('Chat falls back to history recovery when both primary and relay transport attempts fail', async () => {
   mode = 'recover';
+  // This test isolates the one-relay-failure recovery path. Repeated wake-up
+  // failures are covered by the dedicated cold-start retry test below.
+  guardTest.setRelayRetryDelaysForTest([]);
   // Keep this recovery test fast; separate cold-start tests cover the full retry window.
   guardTest.setRelayRetryDelaysForTest([1]);
   historyReasoning = '【OurHome可见思考摘要v1】: 我先核对这条消息的重点，再补回回复。';
