@@ -207,7 +207,7 @@ test('a retryable Vercel-proxy 503 safely probes direct Render for GET reads', a
 
   const response = await fresh.apiFetch('/api/home-memos');
   assert.equal(response.status, 200);
-  assert.equal(urls.length, 3, 'two same-origin attempts should be followed by one Netlify branch probe');
+  assert.equal(urls.length, 3, 'two same-origin attempts should be followed by one direct Render probe');
   assert.equal(urls[0], '/api/home-memos');
   assert.equal(urls[1], '/api/home-memos');
   assert.equal(urls[2], `${fresh.DIRECT_BACKEND}/home-memos`);
@@ -237,7 +237,7 @@ test('retryable Vercel-proxy HTTP 500 safely probes direct Render for GET reads'
 
   const response = await fresh.apiFetch('/api/home-memos');
   assert.equal(response.status, 200);
-  assert.equal(urls.length, 3, 'two Netlify attempts should be followed by one Netlify branch probe');
+  assert.equal(urls.length, 3, 'two Vercel attempts should be followed by one direct Render probe');
   assert.equal(urls[0], '/api/home-memos');
   assert.equal(urls[1], '/api/home-memos');
   assert.equal(urls[2], `${fresh.DIRECT_BACKEND}/home-memos`);
@@ -613,8 +613,8 @@ test('Android Vercel primary keeps direct Render as a safe-read alternate', () =
 
 test('Android build config restores the Vercel primary and direct Render backup', async () => {
   const env = await readFile(new URL('../.env.android', import.meta.url), 'utf8');
-  assert.match(env, /^VITE_BACKEND_URL=https:\/\/extraordinary-praline-7f5873\.netlify\.app\/api\s*$/m);
-  assert.match(env, /^VITE_DIRECT_BACKEND_URL=https:\/\/main--extraordinary-praline-7f5873\.netlify\.app\/api\s*$/m);
+  assert.match(env, /^VITE_BACKEND_URL=https:\/\/ourhome-frontend\.vercel\.app\/api\s*$/m);
+  assert.match(env, /^VITE_DIRECT_BACKEND_URL=https:\/\/ourhome-backend\.onrender\.com\s*$/m);
 });
 
 test('cloud recheck bypasses HTTP validators and treats a 304 probe as reachable', async () => {
