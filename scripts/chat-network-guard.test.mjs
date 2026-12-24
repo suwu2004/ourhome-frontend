@@ -37,6 +37,22 @@ globalThis.fetch = async (input, init = {}) => {
   if (method === 'POST' && /\/api\/chat\/?$/.test(url.pathname)) {
     postCalls += 1;
     if (mode === 'recover') throw new TypeError('simulated mobile network drop');
+    if (mode === 'relay' || mode === 'relay-cold') {
+      if (url.hostname === 'ourhome.example') {
+        return new Response('{"error":"gateway timeout"}', { status: 504, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (url.hostname === 'ourhome-network-relay.onrender.com') {
+        globalThis.relayCalls = (globalThis.relayCalls || 0) + 1;
+        if (mode === 'relay-cold' && globalThis.relayCalls === 1) {
+          return new Response('{"error":"waking"}', { status: 503, headers: { 'Content-Type': 'application/json' } });
+        }
+        return new Response(JSON.stringify({ reply: 'relayed once', id: 88 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      throw new Error(`unexpected Chat POST host ${url.hostname}`);
+    }
     await new Promise(resolve => setTimeout(resolve, 60));
     return new Response(JSON.stringify({ reply: 'only once', id: 88 }), {
       status: 200,
@@ -198,3 +214,30 @@ test('after a completed turn clears its refresh marker, the same text can be int
   assert.equal(historyCalls, 0);
   assert.equal(guardTest.pendingSendFor(guardTest.chatRequestInfo('https://ourhome.example/api/chat', options)), null);
 });
+
+for (const relayMode of ['relay', 'relay-cold']) {
+  test(`Netlify Chat 504 retries through the idempotent relay (${relayMode})`, async () => {
+    mode = relayMode;
+    postCalls = 0;
+    globalThis.relayCalls = 0;
+    const requestId = `chat-relay-${relayMode}-12345678`;
+    const body = JSON.stringify({ session_id: 22, message: 'long generation', model: 'model-a' });
+    const response = await globalThis.fetch('https://ourhome.example/api/chat', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: 'Bearer test',
+        'X-OurHome-Request-Id': requestId,
+      },
+      body,
+    });
+    const data = await response.json();
+    assert.equal(response.status, 200);
+    assert.equal(data.reply, 'relayed once');
+    assert.equal(postCalls, relayMode === 'relay' ? 2 : 3);
+    assert.equal(globalThis.relayCalls, relayMode === 'relay' ? 1 : 2);
+    assert.equal(guardTest.pendingSendFor(guardTest.chatRequestInfo('https://ourhome.example/api/chat', {
+      method: 'POST', body,
+    })), null);
+  });
+}

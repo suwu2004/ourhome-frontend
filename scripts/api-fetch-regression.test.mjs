@@ -643,3 +643,57 @@ test('cloud recheck bypasses HTTP validators and treats a 304 probe as reachable
   assert.equal(probeOptions?.cache, 'no-store');
   assert.equal(fresh.getCloudSyncState().state, 'online');
 });
+
+test('chat regeneration 504 uses the long relay and retries one cold-start 503 with the same request id', async () => {
+  const fresh = await import(`../src/api.js?chat-regeneration-relay=${Date.now()}`);
+  storage.set('ourhome_token', 'test-token');
+  const requestId = 'chat-regen-relay-12345678';
+  const body = JSON.stringify({ session_id: 22, model: 'model-a' });
+  const seen = [];
+  let relayCalls = 0;
+
+  globalThis.fetch = async (url, options = {}) => {
+    const headers = new Headers(options.headers || {});
+    const entry = {
+      url: String(url),
+      method: String(options.method || 'GET').toUpperCase(),
+      requestId: headers.get('X-OurHome-Request-Id'),
+      body: options.body || '',
+    };
+    seen.push(entry);
+    if (entry.url === '/api/chat/regenerate') {
+      return new Response('{"error":"gateway timeout"}', {
+        status: 504, headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    if (entry.url === 'https://ourhome-network-relay.onrender.com/api/chat/regenerate') {
+      relayCalls += 1;
+      if (relayCalls === 1) {
+        return new Response('{"error":"waking"}', {
+          status: 503, headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response('{"reply":"regenerated through relay"}', {
+        status: 200, headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    throw new Error(`unexpected URL ${entry.url}`);
+  };
+
+  const response = await fresh.apiFetch('/api/chat/regenerate', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-OurHome-Request-Id': requestId,
+    },
+    body,
+  });
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { reply: 'regenerated through relay' });
+  assert.equal(seen.length, 3);
+  assert.equal(seen[0].url, '/api/chat/regenerate');
+  assert.ok(seen.slice(1).every(item => item.url === 'https://ourhome-network-relay.onrender.com/api/chat/regenerate'));
+  assert.ok(seen.every(item => item.method === 'POST'));
+  assert.ok(seen.every(item => item.requestId === requestId));
+  assert.ok(seen.every(item => item.body === body));
+});

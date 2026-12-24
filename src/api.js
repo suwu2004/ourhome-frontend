@@ -80,6 +80,42 @@ function wait(ms) {
   return new Promise(resolve => setTimeout(resolve, ms));
 }
 
+const CHAT_RELAY_ORIGIN = 'https://ourhome-network-relay.onrender.com';
+const RELAY_COLD_START_RETRY_MS = 1200;
+function isIdempotentGenerationPath(pathname) {
+  const parts = String(pathname || '').split('/').filter(Boolean);
+  return (
+    (parts.length === 3 && parts[0] === 'api' && parts[1] === 'chat' && parts[2] === 'regenerate')
+    || (parts.length === 4 && parts[0] === 'api' && parts[1] === 'messages' && parts[3] === 'edit-and-regenerate')
+    || (parts.length === 5 && parts[0] === 'api' && parts[1] === 'theater' && parts[2] === 'books' && parts[4] === 'chat')
+    || (parts.length === 7 && parts[0] === 'api' && parts[1] === 'theater' && parts[2] === 'books' && parts[4] === 'messages' && parts[6] === 'regenerate')
+  );
+}
+
+async function retryGenerationViaRelay(url, options, headers, originalResponse) {
+  if (requestMethod(options) !== 'POST' || options.signal) return originalResponse;
+  const parsed = parsedUrl(url);
+  if (!parsed || !isIdempotentGenerationPath(parsed.pathname)) return originalResponse;
+
+  // Backend chat-generation routes reserve X-OurHome-Request-Id for one hour.
+  // Repeating this exact request through the long-lived relay joins the original
+  // model call or replays its stored response; it must never create a new turn.
+  const relayUrl = new URL(`${parsed.pathname}${parsed.search}`, CHAT_RELAY_ORIGIN).toString();
+  let response;
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      response = await fetch(relayUrl, { ...options, headers });
+    } catch {
+      return originalResponse;
+    }
+    if (response.status !== 503 || attempt > 0) return response;
+    // Free Render instances can briefly return 503 while waking. Retry once with
+    // the same id and body so backend idempotency absorbs the duplicate safely.
+    await wait(RELAY_COLD_START_RETRY_MS);
+  }
+  return response || originalResponse;
+}
+
 function parsedUrl(value) {
   try {
     return new URL(String(value || ''), globalThis.location?.origin || 'https://ourhome.local');
@@ -501,6 +537,9 @@ export async function apiFetch(url, options = {}) {
       // Only idempotent reads get one quiet retry. Writes, Chat sends and model calls
       // remain strictly single-shot so a network wobble can never duplicate data or cost.
       response = await fetchWithSafeReadRetry(requestUrl, options, headers);
+      if (response.status === 504) {
+        response = await retryGenerationViaRelay(requestUrl, options, headers, response);
+      }
     } catch (error) {
       primaryError = error;
     }
