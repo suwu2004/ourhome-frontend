@@ -15,20 +15,58 @@ function backendProviderLabel(value) {
   return '当前配置';
 }
 
-// Use the same public /api/health proxy path as the configured app routes.
-// Add a unique query to avoid a cached edge response being mistaken for a live probe.
+const PROBE_TIMEOUT_MS = 8000;
+const RELAY_PROBE_TIMEOUT_MS = 20_000;
+const RENDER_BACKEND_ORIGIN = 'https://ourhome-backend.onrender.com';
+const NETWORK_RELAY_ORIGIN = 'https://ourhome-network-relay.onrender.com';
+
+function backendProviderLabel(value) {ort { BACKEND, DIRECT_BACKEND } from './api.js';
+
+const PROBE_TIMEOUT_MS = 8000;
+
+function backendProviderLabel(value) {
+  try {
+    const url = new URL(value, globalThis.location?.href || 'https://ourhome.local');
+    if (url.hostname.endsWith('netlify.app')) return 'Netlify';
+    if (url.hostname.endsWith('onrender.com')) return 'Render';
+    if (url.hostname.endsWith('vercel.app')) return 'Vercel';
+  } catch {
+    // Keep a neutral label for relative or custom backend URLs.
+  }
+  return '当前配置';
+}
+
+// The first two targets are the routes used by the app. The next two deliberately
+// bypass those edge proxies: one checks Render directly, while /api/health on the
+// relay checks both the relay ingress and its connection to the authoritative backend.
 const TARGETS = [
   {
     id: 'primary',
-    label: `${backendProviderLabel(BACKEND)} 主线路`,
+    label: `${backendProviderLabel(BACKEND)} 主入口`,
     url: `${BACKEND.replace(/\/$/, '')}/health`,
+    timeoutMs: PROBE_TIMEOUT_MS,
   },
   {
     id: 'backup',
-    label: `${backendProviderLabel(DIRECT_BACKEND)} 备用线路`,
+    label: `${backendProviderLabel(DIRECT_BACKEND)} 备用入口`,
     url: `${DIRECT_BACKEND.replace(/\/$/, '')}/health`,
+    timeoutMs: PROBE_TIMEOUT_MS,
   },
-];
+  {
+    id: 'render-direct',
+    label: 'Render 后端直连',
+    url: `${RENDER_BACKEND_ORIGIN}/health`,
+    timeoutMs: PROBE_TIMEOUT_MS,
+  },
+  {
+    id: 'relay-upstream',
+    label: 'Render Relay 中转（含后端）',
+    url: `${NETWORK_RELAY_ORIGIN}/api/health`,
+    timeoutMs: RELAY_PROBE_TIMEOUT_MS,
+  },
+].filter((target, index, targets) => (
+  targets.findIndex(candidate => candidate.url === target.url) === index
+));
 
 function safeTargetUrl(value) {
   try {
@@ -48,11 +86,12 @@ function withProbeNonce(value) {
 async function probe(target) {
   const startedAt = performance.now();
   const controller = new AbortController();
+  const timeoutMs = Number(target.timeoutMs) || PROBE_TIMEOUT_MS;
   let timedOut = false;
   const timeout = globalThis.setTimeout(() => {
     timedOut = true;
     controller.abort();
-  }, PROBE_TIMEOUT_MS);
+  }, timeoutMs);
 
   try {
     const response = await fetch(withProbeNonce(target.url), {
@@ -105,7 +144,7 @@ async function probe(target) {
       elapsedMs: Math.round(performance.now() - startedAt),
       contentType: '', bodyOk: null, bodyKeys: [],
       error: timedOut || error?.name === 'AbortError'
-        ? `请求超时（${PROBE_TIMEOUT_MS / 1000} 秒）`
+        ? `请求超时（${timeoutMs / 1000} 秒）`
         : String(error?.message || error || '网络请求失败').slice(0, 120),
     };
   } finally {
@@ -149,7 +188,7 @@ export default function NetworkDiagnostics({ theme: C }) {
     '时间：' + checkedAt,
     'navigator.onLine：' + navigator.onLine,
     '平台：' + (/Android/i.test(navigator.userAgent) ? 'Android WebView' : 'Browser'),
-    '探测方式：按顺序请求两个公开健康接口；每条线路最多 8 秒',
+    '探测方式：顺序检测配置主/备用入口、Render 后端直连和 Relay 上游；普通入口最多 8 秒，Relay 最多 20 秒',
     ...results.map(item => [
       item.label + '：' + stateLabel(item),
       '目标：' + item.targetUrl,
@@ -185,7 +224,7 @@ export default function NetworkDiagnostics({ theme: C }) {
   return (
     <div style={{ display: 'grid', gap: 10 }}>
       <div style={{ color: C.muted, fontSize: 11, lineHeight: 1.6 }}>
-        依次检测主线路与备用线路的公开健康接口，避免并发探测占用 Android WebView 连接；每条最多等待 8 秒。只记录 HTTP 状态和 JSON 字段名，不读取聊天、设置或模型数据，也不携带登录令牌。健康检查未完成只代表本次探测失败，不等于应用的所有 API 都不可达。
+        按顺序检测应用配置的主/备用入口、Render 后端直连，以及经 Relay 转发到后端的健康接口。普通入口最多等待 8 秒，Relay 最多等待 20 秒以容纳冷启动；只记录 HTTP 状态和 JSON 字段名，不读取聊天、设置或模型数据，也不携带登录令牌。健康检查未完成只代表本次探测失败，不等于应用的所有 API 都不可达。
       </div>
       <button
         type='button'
