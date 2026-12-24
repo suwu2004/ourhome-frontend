@@ -12,6 +12,7 @@ let historyReasoning = 'native thought';
 let postCalls = 0;
 let historyCalls = 0;
 let relayCalls = 0;
+let vercelCalls = 0;
 let lastRelayRequest = null;
 const storageValues = new Map();
 
@@ -44,15 +45,15 @@ globalThis.fetch = async (input, init = {}) => {
         await new Promise(resolve => setTimeout(resolve, 80));
         return new Response('upstream timed out', { status: 504 });
       }
-      if (url.hostname === 'ourhome-network-relay.onrender.com') {
-        relayCalls += 1;
-        const relayHeaders = new Headers(init.headers || undefined);
+      if (url.hostname === 'ourhome-frontend.vercel.app') {
+        vercelCalls += 1;
+        const proxyHeaders = new Headers(init.headers || undefined);
         lastRelayRequest = {
-          requestId: relayHeaders.get('X-OurHome-Request-Id'),
-          authorization: relayHeaders.get('Authorization'),
+          requestId: proxyHeaders.get('X-OurHome-Request-Id'),
+          authorization: proxyHeaders.get('Authorization'),
           body: init.body,
         };
-        return new Response(JSON.stringify({ reply: 'hedged through relay', id: 90 }), {
+        return new Response(JSON.stringify({ reply: 'hedged through Vercel proxy', id: 90 }), {
           status: 200,
           headers: { 'Content-Type': 'application/json' },
         });
@@ -63,6 +64,10 @@ globalThis.fetch = async (input, init = {}) => {
       if (url.hostname === 'ourhome.example') {
         if (mode === 'network-relay') throw new TypeError('simulated mobile network drop');
         return new Response('{"error":"bad gateway"}', { status: 502, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (url.hostname === 'ourhome-frontend.vercel.app') {
+        vercelCalls += 1;
+        return new Response('{"error":"vercel proxy unavailable"}', { status: 504, headers: { 'Content-Type': 'application/json' } });
       }
       if (url.hostname === 'ourhome-network-relay.onrender.com') {
         relayCalls += 1;
@@ -82,6 +87,10 @@ globalThis.fetch = async (input, init = {}) => {
     if (mode === 'relay-cold-long') {
       if (url.hostname === 'ourhome.example') {
         return new Response('{"error":"gateway timeout"}', { status: 504, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (url.hostname === 'ourhome-frontend.vercel.app') {
+        vercelCalls += 1;
+        return new Response('{"error":"vercel proxy unavailable"}', { status: 504, headers: { 'Content-Type': 'application/json' } });
       }
       if (url.hostname === 'ourhome-network-relay.onrender.com') {
         relayCalls += 1;
@@ -105,6 +114,10 @@ globalThis.fetch = async (input, init = {}) => {
     if (mode === 'relay' || mode === 'relay-cold') {
       if (url.hostname === 'ourhome.example') {
         return new Response('{"error":"gateway timeout"}', { status: 504, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (url.hostname === 'ourhome-frontend.vercel.app') {
+        vercelCalls += 1;
+        return new Response('{"error":"vercel proxy unavailable"}', { status: 504, headers: { 'Content-Type': 'application/json' } });
       }
       if (url.hostname === 'ourhome-network-relay.onrender.com') {
         relayCalls += 1;
@@ -138,8 +151,15 @@ globalThis.fetch = async (input, init = {}) => {
 const { __chatNetworkGuardTest: guardTest } = await import(`../src/chatNetworkGuard.js?test=${Date.now()}`);
 
 test.afterEach(() => {
+  mode = 'dedupe';
+  historyMessage = 'recover me';
   historyReasoning = 'native thought';
-  guardTest.setRelayHedgeDelayForTest(18_000);
+  postCalls = 0;
+  historyCalls = 0;
+  relayCalls = 0;
+  vercelCalls = 0;
+  lastRelayRequest = null;
+  guardTest.setRelayHedgeDelayForTest(12_000);
   guardTest.setRelayRetryDelaysForTest();
   guardTest.clearPersistedSendsForTest();
 });
@@ -207,7 +227,7 @@ test('Chat falls back to history recovery when both primary and relay transport 
     body: JSON.stringify({ session_id: 22, message: 'recover me', model: 'model-a' }),
   });
   const data = await response.json();
-  assert.equal(postCalls, 3, 'one primary attempt and two same-id relay attempts before history recovery');
+  assert.equal(postCalls, 4, 'one primary, one Vercel proxy, and two same-id Render relay attempts before history recovery');
   assert.equal(historyCalls, 1);
   assert.equal(data.reply, 'recovered reply');
   assert.equal(data.thinking, '我先核对这条消息的重点，再补回回复。');
@@ -291,6 +311,7 @@ test('a slow primary is rescued by the same idempotent request through the relay
   mode = 'hedge';
   postCalls = 0;
   relayCalls = 0;
+  vercelCalls = 0;
   historyCalls = 0;
   lastRelayRequest = null;
   guardTest.setRelayHedgeDelayForTest(10);
@@ -310,10 +331,11 @@ test('a slow primary is rescued by the same idempotent request through the relay
   const data = await response.json();
 
   assert.equal(response.status, 200);
-  assert.equal(data.reply, 'hedged through relay');
-  assert.ok(elapsed < 70, `relay should win before the simulated 80ms primary timeout (elapsed ${elapsed}ms)`);
-  assert.equal(postCalls, 2, 'one primary attempt and one idempotent relay attempt');
-  assert.equal(relayCalls, 1);
+  assert.equal(data.reply, 'hedged through Vercel proxy');
+  assert.ok(elapsed < 70, `Vercel proxy should win before the simulated 80ms Netlify timeout (elapsed ${elapsed}ms)`);
+  assert.equal(postCalls, 2, 'one Netlify attempt and one idempotent Vercel proxy attempt');
+  assert.equal(vercelCalls, 1);
+  assert.equal(relayCalls, 0);
   assert.equal(historyCalls, 0);
   assert.deepEqual(lastRelayRequest, {
     requestId,
@@ -367,7 +389,8 @@ test('a primary transport exception retries the same Chat request once through t
 
   assert.equal(response.status, 200);
   assert.equal(data.reply, 'relayed after route failure');
-  assert.equal(postCalls, 2, 'one primary attempt and one relay attempt');
+  assert.equal(postCalls, 3, 'one primary attempt, one Vercel proxy fallback, and one Render relay attempt');
+  assert.equal(vercelCalls, 1);
   assert.equal(relayCalls, 1);
   assert.equal(historyCalls, 0);
   assert.deepEqual(lastRelayRequest, {
@@ -398,7 +421,8 @@ test('a transient 502 response retries Chat through the relay without changing t
 
   assert.equal(response.status, 200);
   assert.equal(data.reply, 'relayed after route failure');
-  assert.equal(postCalls, 2);
+  assert.equal(postCalls, 3);
+  assert.equal(vercelCalls, 1);
   assert.equal(relayCalls, 1);
   assert.equal(historyCalls, 0);
   assert.equal(lastRelayRequest?.requestId, requestId);
@@ -427,7 +451,8 @@ test('a cold relay is retried through transport failures and transient 503s with
   assert.equal(response.status, 200);
   assert.equal(data.reply, 'relay recovered after cold start');
   assert.equal(relayCalls, 5, 'two connection errors and two 503s must be retried');
-  assert.equal(postCalls, 6, 'one primary request plus five same-id relay attempts');
+  assert.equal(vercelCalls, 1, 'the Vercel proxy is tried once before the Render cold-start retries');
+  assert.equal(postCalls, 7, 'one primary, one Vercel, and five same-id Render relay attempts');
   assert.equal(historyCalls, 0);
   assert.deepEqual(lastRelayRequest, {
     requestId,
@@ -455,7 +480,8 @@ for (const relayMode of ['relay', 'relay-cold']) {
     const data = await response.json();
     assert.equal(response.status, 200);
     assert.equal(data.reply, 'relayed once');
-    assert.equal(postCalls, relayMode === 'relay' ? 2 : 3);
+    assert.equal(postCalls, relayMode === 'relay' ? 3 : 4);
+    assert.equal(vercelCalls, 1);
     assert.equal(relayCalls, relayMode === 'relay' ? 1 : 2);
     assert.equal(guardTest.pendingSendFor(guardTest.chatRequestInfo('https://ourhome.example/api/chat', {
       method: 'POST', body,

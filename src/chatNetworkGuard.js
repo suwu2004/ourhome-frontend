@@ -9,11 +9,15 @@ const PERSISTED_SEND_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const PERSISTED_SEND_STORAGE_KEY = 'ourhome_chat_pending_sends:v1';
 const MAX_PERSISTED_SENDS = 6;
 const DIRECT_BACKEND = String(import.meta.env?.VITE_DIRECT_BACKEND_URL || 'https://ourhome-backend.onrender.com').replace(/\/$/, '');
+const CHAT_VERCEL_PROXY_ORIGIN = 'https://ourhome-frontend.vercel.app';
 const CHAT_RELAY_ORIGIN = 'https://ourhome-network-relay.onrender.com';
+const CHAT_VERCEL_PROXY_TIMEOUT_MS = 125_000;
+const CHAT_RELAY_PROXY_TIMEOUT_MS = 305_000;
 const DEFAULT_RELAY_COLD_START_RETRY_DELAYS_MS = [1500, 3000, 5000, 8000, 12000, 15000, 15000];
 let relayColdStartRetryDelaysMs = [...DEFAULT_RELAY_COLD_START_RETRY_DELAYS_MS];
 const RELAY_RETRYABLE_STATUS = new Set([502, 503, 504]);
-const CHAT_RELAY_HEDGE_DELAY_MS = 18_000;
+// Begin the 120-second Vercel proxy hedge well before Netlify's fixed 26-second cutoff.
+const CHAT_RELAY_HEDGE_DELAY_MS = 12_000;
 let chatRelayHedgeDelayMs = CHAT_RELAY_HEDGE_DELAY_MS;
 const activeChatRequests = new Map();
 const nativeFetch = globalThis.fetch?.bind(globalThis);
@@ -309,23 +313,59 @@ async function recoverChatResponse(info, headers, requestId, originalError = nul
   throw error;
 }
 
+async function retryLongChatThroughVercel(info, init, headers, signal = null) {
+  if (init?.signal || !info?.url) return null;
+  const rawPath = `${info.url.pathname}${info.url.search}`;
+  const path = rawPath.startsWith('/api/')
+    ? rawPath
+    : `/api${rawPath.startsWith('/') ? rawPath : `/${rawPath}`}`;
+  const url = new URL(path, CHAT_VERCEL_PROXY_ORIGIN).toString();
+  const controller = new AbortController();
+  const abort = () => controller.abort();
+  if (signal?.aborted) return null;
+  signal?.addEventListener('abort', abort, { once: true });
+  const timeout = setTimeout(abort, CHAT_VERCEL_PROXY_TIMEOUT_MS);
+  try {
+    // Vercel's external rewrite supports a 120-second proxy wait, versus
+    // Netlify's fixed 26-second rewrite cutoff. Keep the exact request identity.
+    return await nativeFetch(url, { ...init, headers, signal: controller.signal });
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener('abort', abort);
+  }
+}
+
 async function retryLongChatThroughRelay(info, init, headers, signal = null) {
   if (init?.signal || !info?.url) return null;
   const relayUrl = new URL(`${info.url.pathname}${info.url.search}`, CHAT_RELAY_ORIGIN).toString();
   let response = null;
+  // The complete Render fallback has one bounded budget, not one 305-second
+  // timeout per retry. A stalled mobile route must eventually fall back to
+  // history recovery rather than keeping the send pending indefinitely.
+  const deadline = Date.now() + CHAT_RELAY_PROXY_TIMEOUT_MS;
 
-  // Render free instances can be asleep or briefly unreachable while waking.
+  // Render Free instances can be asleep or briefly unreachable while waking.
   // Keep retrying the exact same idempotent request for a bounded window instead
   // of abandoning the relay after one network error or one 503.
   for (let attempt = 0; attempt <= relayColdStartRetryDelaysMs.length; attempt += 1) {
     if (signal?.aborted) return null;
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) break;
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    if (signal?.aborted) return null;
+    signal?.addEventListener('abort', abort, { once: true });
+    const timeout = setTimeout(abort, remainingMs);
     try {
-      const relayInit = { ...init, headers };
-      if (signal) relayInit.signal = signal;
-      response = await nativeFetch(relayUrl, relayInit);
+      response = await nativeFetch(relayUrl, { ...init, headers, signal: controller.signal });
     } catch {
       response = null;
-      if (signal?.aborted) return null;
+      if (signal?.aborted || Date.now() >= deadline) return null;
+    } finally {
+      clearTimeout(timeout);
+      signal?.removeEventListener('abort', abort);
     }
 
     if (response) {
@@ -338,14 +378,21 @@ async function retryLongChatThroughRelay(info, init, headers, signal = null) {
 
     if (attempt >= relayColdStartRetryDelaysMs.length) break;
     if (signal?.aborted) return null;
-    await wait(relayColdStartRetryDelaysMs[attempt]);
+    const delay = Math.min(relayColdStartRetryDelaysMs[attempt], Math.max(0, deadline - Date.now()));
+    if (delay <= 0) break;
+    await wait(delay);
   }
 
   return response;
 }
 
 function createRelayHedge(info, init, headers, delayMs = chatRelayHedgeDelayMs) {
-  const inactive = { started: false, promise: Promise.resolve(null), cancel() {} };
+  const inactive = {
+    started: false,
+    promise: Promise.resolve(null),
+    startNow: () => Promise.resolve(null),
+    cancel() {},
+  };
   if (init?.signal || !info?.url) return inactive;
 
   let started = false;
@@ -359,22 +406,25 @@ function createRelayHedge(info, init, headers, delayMs = chatRelayHedgeDelayMs) 
       settled = true;
       resolve(value);
     };
-    timer = setTimeout(async () => {
-      started = true;
-      controller = new AbortController();
-      let response = null;
-      try {
-        response = await retryLongChatThroughRelay(info, init, headers, controller.signal);
-      } catch {
-        response = null;
-      }
-      finish(response);
-    }, Math.max(0, Number(delayMs) || 0));
   });
+
+  const start = () => {
+    if (started || settled) return promise;
+    started = true;
+    if (timer) clearTimeout(timer);
+    controller = new AbortController();
+    retryLongChatThroughVercel(info, init, headers, controller.signal)
+      .then(finish)
+      .catch(() => finish(null));
+    return promise;
+  };
+
+  timer = setTimeout(start, Math.max(0, Number(delayMs) || 0));
 
   return {
     get started() { return started; },
     promise,
+    startNow: start,
     cancel() {
       if (settled) return;
       if (timer) clearTimeout(timer);
@@ -385,7 +435,9 @@ function createRelayHedge(info, init, headers, delayMs = chatRelayHedgeDelayMs) 
 }
 
 async function relayAfterPrimaryFailure(hedge, info, init, headers) {
-  let response = hedge.started ? await hedge.promise : null;
+  // When the primary fails early, do not skip the Vercel route merely because
+  // its normal hedge timer has not fired yet.
+  let response = await hedge.startNow();
   if (response) {
     let payload = null;
     try { payload = await response.clone().json(); } catch { /* retry below */ }
@@ -433,10 +485,10 @@ async function guardedChatFetch(input, init, info, headers, requestId) {
     response = firstResult.response;
   } catch (error) {
     // The primary edge may fail before or after the backend accepted the POST.
-    // Reuse the exact request id, body and auth through the relay: the backend's
-    // idempotency middleware joins/replays the original request instead of billing
-    // for a second generation. If relay delivery is also uncertain, fall back to
-    // history-only recovery as before.
+    // Try Vercel's longer proxy first, then Render's long-timeout relay. Both reuse
+    // the exact request id, body and auth, so backend idempotency joins/replays the
+    // original generation instead of billing for a second one. If both routes fail,
+    // fall back to history-only recovery as before.
     const relayed = await relayAfterPrimaryFailure(relayHedge, info, init, headers);
     if (relayed) {
       let relayBody = null;
@@ -549,6 +601,7 @@ export const __chatNetworkGuardTest = {
   forgetPendingSend,
   clearPersistedSendsForTest,
   createRelayHedge,
+  retryLongChatThroughVercel,
   setRelayHedgeDelayForTest(value) {
     chatRelayHedgeDelayMs = Number.isFinite(Number(value))
       ? Math.max(0, Number(value))
