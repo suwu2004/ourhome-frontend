@@ -5,6 +5,8 @@ import { applyDocumentTheme, DARK_THEME, getSavedDarkMode, hasSavedDarkMode, LIG
 
 const ThemeContext = createContext(null);
 const BACKGROUND_SETTING_KEYS = [
+  'my_avatar_url',
+  'partner_avatar_url',
   'bg_image_url',
   'home_bg_day_image_url',
   'home_bg_night_image_url',
