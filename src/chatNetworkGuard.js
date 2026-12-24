@@ -379,7 +379,12 @@ async function retryLongChatThroughRelay(info, init, headers, signal = null) {
 }
 
 function createRelayHedge(info, init, headers, delayMs = chatRelayHedgeDelayMs) {
-  const inactive = { started: false, promise: Promise.resolve(null), cancel() {} };
+  const inactive = {
+    started: false,
+    promise: Promise.resolve(null),
+    startNow: () => Promise.resolve(null),
+    cancel() {},
+  };
   if (init?.signal || !info?.url) return inactive;
 
   let started = false;
@@ -393,22 +398,25 @@ function createRelayHedge(info, init, headers, delayMs = chatRelayHedgeDelayMs) 
       settled = true;
       resolve(value);
     };
-    timer = setTimeout(async () => {
-      started = true;
-      controller = new AbortController();
-      let response = null;
-      try {
-        response = await retryLongChatThroughVercel(info, init, headers, controller.signal);
-      } catch {
-        response = null;
-      }
-      finish(response);
-    }, Math.max(0, Number(delayMs) || 0));
   });
+
+  const start = () => {
+    if (started || settled) return promise;
+    started = true;
+    if (timer) clearTimeout(timer);
+    controller = new AbortController();
+    retryLongChatThroughVercel(info, init, headers, controller.signal)
+      .then(finish)
+      .catch(() => finish(null));
+    return promise;
+  };
+
+  timer = setTimeout(start, Math.max(0, Number(delayMs) || 0));
 
   return {
     get started() { return started; },
     promise,
+    startNow: start,
     cancel() {
       if (settled) return;
       if (timer) clearTimeout(timer);
@@ -419,7 +427,9 @@ function createRelayHedge(info, init, headers, delayMs = chatRelayHedgeDelayMs) 
 }
 
 async function relayAfterPrimaryFailure(hedge, info, init, headers) {
-  let response = hedge.started ? await hedge.promise : null;
+  // When the primary fails early, do not skip the Vercel route merely because
+  // its normal hedge timer has not fired yet.
+  let response = await hedge.startNow();
   if (response) {
     let payload = null;
     try { payload = await response.clone().json(); } catch { /* retry below */ }
@@ -467,10 +477,10 @@ async function guardedChatFetch(input, init, info, headers, requestId) {
     response = firstResult.response;
   } catch (error) {
     // The primary edge may fail before or after the backend accepted the POST.
-    // Reuse the exact request id, body and auth through the relay: the backend's
-    // idempotency middleware joins/replays the original request instead of billing
-    // for a second generation. If relay delivery is also uncertain, fall back to
-    // history-only recovery as before.
+    // Try Vercel's longer proxy first, then Render's long-timeout relay. Both reuse
+    // the exact request id, body and auth, so backend idempotency joins/replays the
+    // original generation instead of billing for a second one. If both routes fail,
+    // fall back to history-only recovery as before.
     const relayed = await relayAfterPrimaryFailure(relayHedge, info, init, headers);
     if (relayed) {
       let relayBody = null;
