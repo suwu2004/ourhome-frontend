@@ -10,7 +10,9 @@ const PERSISTED_SEND_STORAGE_KEY = 'ourhome_chat_pending_sends:v1';
 const MAX_PERSISTED_SENDS = 6;
 const DIRECT_BACKEND = String(import.meta.env?.VITE_DIRECT_BACKEND_URL || 'https://ourhome-backend.onrender.com').replace(/\/$/, '');
 const CHAT_RELAY_ORIGIN = 'https://ourhome-network-relay.onrender.com';
-const RELAY_COLD_START_RETRY_MS = 3500;
+const DEFAULT_RELAY_COLD_START_RETRY_DELAYS_MS = [1500, 3000, 5000, 8000, 12000, 15000, 15000];
+let relayColdStartRetryDelaysMs = [...DEFAULT_RELAY_COLD_START_RETRY_DELAYS_MS];
+const RELAY_RETRYABLE_STATUS = new Set([502, 503, 504]);
 const CHAT_RELAY_HEDGE_DELAY_MS = 18_000;
 let chatRelayHedgeDelayMs = CHAT_RELAY_HEDGE_DELAY_MS;
 const activeChatRequests = new Map();
@@ -311,20 +313,34 @@ async function retryLongChatThroughRelay(info, init, headers, signal = null) {
   if (init?.signal || !info?.url) return null;
   const relayUrl = new URL(`${info.url.pathname}${info.url.search}`, CHAT_RELAY_ORIGIN).toString();
   let response = null;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+
+  // Render free instances can be asleep or briefly unreachable while waking.
+  // Keep retrying the exact same idempotent request for a bounded window instead
+  // of abandoning the relay after one network error or one 503.
+  for (let attempt = 0; attempt <= relayColdStartRetryDelaysMs.length; attempt += 1) {
+    if (signal?.aborted) return null;
     try {
-      // Reuse the exact body, auth header and request id. Backend idempotency
-      // joins the in-flight primary request instead of starting another model call.
       const relayInit = { ...init, headers };
       if (signal) relayInit.signal = signal;
       response = await nativeFetch(relayUrl, relayInit);
     } catch {
-      return null;
+      response = null;
+      if (signal?.aborted) return null;
     }
-    if (response.status !== 503 || attempt > 0) return response;
+
+    if (response) {
+      if (!RELAY_RETRYABLE_STATUS.has(response.status)) return response;
+      let payload = null;
+      try { payload = await response.clone().json(); } catch { /* transient gateway body */ }
+      // A structured backend error is final; do not hide it behind another relay attempt.
+      if (payload?.userMessage) return response;
+    }
+
+    if (attempt >= relayColdStartRetryDelaysMs.length) break;
     if (signal?.aborted) return null;
-    await wait(RELAY_COLD_START_RETRY_MS);
+    await wait(relayColdStartRetryDelaysMs[attempt]);
   }
+
   return response;
 }
 
@@ -537,5 +553,10 @@ export const __chatNetworkGuardTest = {
     chatRelayHedgeDelayMs = Number.isFinite(Number(value))
       ? Math.max(0, Number(value))
       : CHAT_RELAY_HEDGE_DELAY_MS;
+  },
+  setRelayRetryDelaysForTest(value) {
+    relayColdStartRetryDelaysMs = Array.isArray(value)
+      ? value.map(Number).filter(delay => Number.isFinite(delay) && delay >= 0).slice(0, 10)
+      : [...DEFAULT_RELAY_COLD_START_RETRY_DELAYS_MS];
   },
 };
