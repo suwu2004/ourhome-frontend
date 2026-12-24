@@ -341,22 +341,28 @@ async function retryLongChatThroughRelay(info, init, headers, signal = null) {
   if (init?.signal || !info?.url) return null;
   const relayUrl = new URL(`${info.url.pathname}${info.url.search}`, CHAT_RELAY_ORIGIN).toString();
   let response = null;
+  // The complete Render fallback has one bounded budget, not one 305-second
+  // timeout per retry. A stalled mobile route must eventually fall back to
+  // history recovery rather than keeping the send pending indefinitely.
+  const deadline = Date.now() + CHAT_RELAY_PROXY_TIMEOUT_MS;
 
-  // Render free instances can be asleep or briefly unreachable while waking.
+  // Render Free instances can be asleep or briefly unreachable while waking.
   // Keep retrying the exact same idempotent request for a bounded window instead
   // of abandoning the relay after one network error or one 503.
   for (let attempt = 0; attempt <= relayColdStartRetryDelaysMs.length; attempt += 1) {
     if (signal?.aborted) return null;
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) break;
     const controller = new AbortController();
     const abort = () => controller.abort();
     if (signal?.aborted) return null;
     signal?.addEventListener('abort', abort, { once: true });
-    const timeout = setTimeout(abort, CHAT_RELAY_PROXY_TIMEOUT_MS);
+    const timeout = setTimeout(abort, remainingMs);
     try {
       response = await nativeFetch(relayUrl, { ...init, headers, signal: controller.signal });
     } catch {
       response = null;
-      if (signal?.aborted) return null;
+      if (signal?.aborted || Date.now() >= deadline) return null;
     } finally {
       clearTimeout(timeout);
       signal?.removeEventListener('abort', abort);
@@ -372,7 +378,9 @@ async function retryLongChatThroughRelay(info, init, headers, signal = null) {
 
     if (attempt >= relayColdStartRetryDelaysMs.length) break;
     if (signal?.aborted) return null;
-    await wait(relayColdStartRetryDelaysMs[attempt]);
+    const delay = Math.min(relayColdStartRetryDelaysMs[attempt], Math.max(0, deadline - Date.now()));
+    if (delay <= 0) break;
+    await wait(delay);
   }
 
   return response;
