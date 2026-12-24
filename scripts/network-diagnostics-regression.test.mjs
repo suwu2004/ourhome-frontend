@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 
 const source = await readFile(new URL('../src/NetworkDiagnostics.jsx', import.meta.url), 'utf8');
+const themeSource = await readFile(new URL('../src/ThemeContext.jsx', import.meta.url), 'utf8');
 const packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
 
 test('network diagnostics probe app routes, direct Render and relay upstream sequentially', () => {
@@ -34,4 +35,13 @@ test('network diagnostics do not issue duplicate no-CORS or unbounded native HTT
 
 test('network diagnostics remain part of the Android app regression suite', () => {
   assert.match(packageJson.scripts['test:app'], /network-diagnostics-regression\.test\.mjs/);
+});
+
+
+test('avatar and background settings refresh when WebView connectivity or API route recovers', () => {
+  assert.match(themeSource, /window\.addEventListener\('online', handleConnectivityRestored\)/);
+  assert.match(themeSource, /window\.addEventListener\('ourhome-api-route', handleConnectivityRestored\)/);
+  assert.match(themeSource, /refreshTheme\(\{ refreshAssets: true \}\)/);
+  assert.match(themeSource, /window\.removeEventListener\('online', handleConnectivityRestored\)/);
+  assert.match(themeSource, /window\.removeEventListener\('ourhome-api-route', handleConnectivityRestored\)/);
 });
