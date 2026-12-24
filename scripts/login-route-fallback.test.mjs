@@ -9,11 +9,11 @@ function response(status, body = {}) {
   });
 }
 
-test('login falls back to direct Render when the Vercel primary cannot connect', async () => {
+test('login falls back to Vercel proxy when the Netlify primary cannot connect', async () => {
   const calls = [];
   const result = await fetchLoginWithFallback({
-    primaryUrl: 'https://ourhome-frontend.vercel.app/api/login',
-    alternateUrl: 'https://ourhome-backend.onrender.com/login',
+    primaryUrl: 'https://extraordinary-praline-7f5873.netlify.app/api/login',
+    alternateUrl: 'https://ourhome-frontend.vercel.app/api/login',
     password: 'not-logged',
     fetchImpl: async url => {
       calls.push(url);
@@ -24,8 +24,8 @@ test('login falls back to direct Render when the Vercel primary cannot connect',
 
   assert.equal(result.status, 200);
   assert.deepEqual(calls, [
+    'https://extraordinary-praline-7f5873.netlify.app/api/login',
     'https://ourhome-frontend.vercel.app/api/login',
-    'https://ourhome-backend.onrender.com/login',
   ]);
 });
 
