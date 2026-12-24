@@ -151,7 +151,14 @@ globalThis.fetch = async (input, init = {}) => {
 const { __chatNetworkGuardTest: guardTest } = await import(`../src/chatNetworkGuard.js?test=${Date.now()}`);
 
 test.afterEach(() => {
+  mode = 'dedupe';
+  historyMessage = 'recover me';
   historyReasoning = 'native thought';
+  postCalls = 0;
+  historyCalls = 0;
+  relayCalls = 0;
+  vercelCalls = 0;
+  lastRelayRequest = null;
   guardTest.setRelayHedgeDelayForTest(12_000);
   guardTest.setRelayRetryDelaysForTest();
   guardTest.clearPersistedSendsForTest();
