@@ -141,7 +141,7 @@ test('recovery history requests are bounded to the newest 500 messages', () => {
   assert.equal(sameRoute.searchParams.get('limit'), '500');
 });
 
-test('a lost Chat response is recovered with GET only and never POSTed twice', async () => {
+test('Chat falls back to history recovery when both primary and relay transport attempts fail', async () => {
   mode = 'recover';
   historyReasoning = '【OurHome可见思考摘要v1】: 我先核对这条消息的重点，再补回回复。';
   historyMessage = 'recover me';
@@ -157,7 +157,7 @@ test('a lost Chat response is recovered with GET only and never POSTed twice', a
     body: JSON.stringify({ session_id: 22, message: 'recover me', model: 'model-a' }),
   });
   const data = await response.json();
-  assert.equal(postCalls, 1);
+  assert.equal(postCalls, 2, 'one idempotent attempt on the primary and one on the relay');
   assert.equal(historyCalls, 1);
   assert.equal(data.reply, 'recovered reply');
   assert.equal(data.thinking, '我先核对这条消息的重点，再补回回复。');
