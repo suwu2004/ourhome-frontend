@@ -484,7 +484,11 @@ async function fetchWithSafeReadRetry(url, options, headers) {
       lastError = error;
       const shouldRetry = retryable
         && attempt + 1 < attempts
-        && error?.name !== 'AbortError';
+        && error?.name !== 'AbortError'
+        // A full route timeout has already spent the entire wait budget. Do not
+        // burn another 12 seconds retrying the same unreachable host; let the
+        // existing safe-read failover try the alternate gateway instead.
+        && error?.code !== 'OURHOME_READ_TIMEOUT';
       if (!shouldRetry) throw error;
     }
 
