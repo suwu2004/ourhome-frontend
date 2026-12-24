@@ -473,7 +473,8 @@ for (const relayMode of ['relay', 'relay-cold']) {
     const data = await response.json();
     assert.equal(response.status, 200);
     assert.equal(data.reply, 'relayed once');
-    assert.equal(postCalls, relayMode === 'relay' ? 2 : 3);
+    assert.equal(postCalls, relayMode === 'relay' ? 3 : 4);
+    assert.equal(vercelCalls, 1);
     assert.equal(relayCalls, relayMode === 'relay' ? 1 : 2);
     assert.equal(guardTest.pendingSendFor(guardTest.chatRequestInfo('https://ourhome.example/api/chat', {
       method: 'POST', body,
