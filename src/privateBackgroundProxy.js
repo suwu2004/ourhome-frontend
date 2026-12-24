@@ -1,4 +1,6 @@
 const DEFAULT_BACKGROUND_FIELDS = Object.freeze([
+  'my_avatar_url',
+  'partner_avatar_url',
   'bg_image_url',
   'home_bg_day_image_url',
   'home_bg_night_image_url',

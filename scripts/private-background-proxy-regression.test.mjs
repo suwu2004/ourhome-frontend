@@ -13,7 +13,7 @@ test('private Supabase background URLs are routed through the configured same-or
   assert.equal(new URL(result).searchParams.get('url'), SIGNED);
 });
 
-test('background settings are normalized without changing unrelated settings or external images', () => {
+test('background and avatar settings are normalized without changing unrelated settings or external images', () => {
   const original = {
     bg_image_url: SIGNED,
     home_bg_day_image_url: SIGNED.replace('/day.jpg', '/day2.jpg'),
@@ -21,6 +21,7 @@ test('background settings are normalized without changing unrelated settings or 
     home_memo_bg_image_url: 'https://images.example/paper.jpg',
     whisper_bg_image_url: SIGNED.replace('/day.jpg', '/whisper.jpg'),
     my_avatar_url: SIGNED,
+    partner_avatar_url: SIGNED.replace('/day.jpg', '/partner.jpg'),
     dark_mode: true,
   };
   const result = proxyPrivateBackgroundSettings(original, '/api');
@@ -29,7 +30,8 @@ test('background settings are normalized without changing unrelated settings or 
   assert.equal(result.home_bg_night_image_url, null);
   assert.equal(result.home_memo_bg_image_url, original.home_memo_bg_image_url);
   assert.match(result.whisper_bg_image_url, /^\/api\/media-proxy\?/);
-  assert.equal(result.my_avatar_url, original.my_avatar_url);
+  assert.match(result.my_avatar_url, /^\/api\/media-proxy\?/);
+  assert.match(result.partner_avatar_url, /^\/api\/media-proxy\?/);
   assert.equal(result.dark_mode, true);
   assert.equal(original.bg_image_url, SIGNED);
 });
