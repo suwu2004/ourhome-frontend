@@ -79,6 +79,29 @@ globalThis.fetch = async (input, init = {}) => {
       }
       throw new Error(`unexpected Chat POST host ${url.hostname}`);
     }
+    if (mode === 'relay-cold-long') {
+      if (url.hostname === 'ourhome.example') {
+        return new Response('{"error":"gateway timeout"}', { status: 504, headers: { 'Content-Type': 'application/json' } });
+      }
+      if (url.hostname === 'ourhome-network-relay.onrender.com') {
+        relayCalls += 1;
+        const relayHeaders = new Headers(init.headers || undefined);
+        lastRelayRequest = {
+          requestId: relayHeaders.get('X-OurHome-Request-Id'),
+          authorization: relayHeaders.get('Authorization'),
+          body: init.body,
+        };
+        if (relayCalls <= 2) throw new TypeError('simulated relay cold-start transport failure');
+        if (relayCalls <= 4) {
+          return new Response('{"error":"waking"}', { status: 503, headers: { 'Content-Type': 'application/json' } });
+        }
+        return new Response(JSON.stringify({ reply: 'relay recovered after cold start', id: 91 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      throw new Error(`unexpected Chat POST host ${url.hostname}`);
+    }
     if (mode === 'relay' || mode === 'relay-cold') {
       if (url.hostname === 'ourhome.example') {
         return new Response('{"error":"gateway timeout"}', { status: 504, headers: { 'Content-Type': 'application/json' } });
@@ -117,6 +140,7 @@ const { __chatNetworkGuardTest: guardTest } = await import(`../src/chatNetworkGu
 test.afterEach(() => {
   historyReasoning = 'native thought';
   guardTest.setRelayHedgeDelayForTest(18_000);
+  guardTest.setRelayRetryDelaysForTest();
   guardTest.clearPersistedSendsForTest();
 });
 
@@ -373,6 +397,38 @@ test('a transient 502 response retries Chat through the relay without changing t
   assert.equal(relayCalls, 1);
   assert.equal(historyCalls, 0);
   assert.equal(lastRelayRequest?.requestId, requestId);
+});
+
+test('a cold relay is retried through transport failures and transient 503s without changing request identity', async () => {
+  mode = 'relay-cold-long';
+  postCalls = 0;
+  relayCalls = 0;
+  historyCalls = 0;
+  lastRelayRequest = null;
+  guardTest.setRelayRetryDelaysForTest([1, 1, 1, 1]);
+  const requestId = 'chat-relay-cold-retry-12345678';
+  const body = JSON.stringify({ session_id: 22, message: 'wait for the relay to wake', model: 'model-a' });
+  const response = await globalThis.fetch('https://ourhome.example/api/chat', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer test',
+      'X-OurHome-Request-Id': requestId,
+    },
+    body,
+  });
+  const data = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(data.reply, 'relay recovered after cold start');
+  assert.equal(relayCalls, 5, 'two connection errors and two 503s must be retried');
+  assert.equal(postCalls, 6, 'one primary request plus five same-id relay attempts');
+  assert.equal(historyCalls, 0);
+  assert.deepEqual(lastRelayRequest, {
+    requestId,
+    authorization: 'Bearer test',
+    body,
+  });
 });
 
 for (const relayMode of ['relay', 'relay-cold']) {
