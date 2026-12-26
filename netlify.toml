@@ -1,0 +1,24 @@
+"$schema" = "https://open-api.netlify.com/netlify.schema.json"
+
+[build]
+  command = "npm ci && npm run build"
+  publish = "dist"
+
+# Match the existing Vercel relay: strip the /api prefix before forwarding to Render.
+[[redirects]]
+  from = "/health"
+  to = "https://ourhome-backend.onrender.com/health"
+  status = 200
+  force = true
+
+[[redirects]]
+  from = "/api/*"
+  to = "https://ourhome-backend.onrender.com/:splat"
+  status = 200
+  force = true
+
+# SPA history fallback; keep this after the API proxy.
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
