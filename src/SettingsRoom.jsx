@@ -158,7 +158,7 @@ export function SettingsRoom(props) {
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 12.5, color: C.text }}>陆泽主动敲门</div>
-                <div style={{ marginTop: 3, fontSize: 10, color: C.muted, lineHeight: 1.55 }}>有具体值得分享的内容时，他可以主动发消息；北京时间 22:00–08:00 不打扰，最近聊过后至少再等 90 分钟。关闭后，幸福日记和日程提醒不受影响。</div>
+                <div style={{ marginTop: 3, fontSize: 10, color: C.muted, lineHeight: 1.55 }}>他可以随时主动来找你，不设夜间静默，也不因你刚刚聊过而冷却；沿用原来的 3–8 小时随机心跳，有自然话头就可以发。关闭后，幸福日记和日程提醒不受影响。</div>
               </div>
               <button
                 type="button"
