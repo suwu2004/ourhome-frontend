@@ -14,12 +14,14 @@ test('proactive messaging preference loads from settings and is persisted indepe
   assert.match(app, /saveProactiveMessagesEnabled=\{saveProactiveMessagesEnabled\}/);
 });
 
-test('settings exposes an accessible switch with quiet hours and independent diary/reminder behavior', () => {
+test('settings exposes an accessible switch without quiet hours or a recent-chat cooldown', () => {
   assert.match(settings, /role="switch"/);
   assert.match(settings, /aria-label="陆泽主动敲门"/);
   assert.match(settings, /aria-checked=\{Boolean\(proactiveMessagesEnabled\)\}/);
   assert.match(settings, /saveProactiveMessagesEnabled\(!proactiveMessagesEnabled\)/);
-  assert.match(settings, /22:00–08:00 不打扰/);
+  assert.match(settings, /不设夜间静默/);
+  assert.match(settings, /不因你刚刚聊过而冷却/);
+  assert.match(settings, /3–8 小时随机心跳/);
   assert.match(settings, /幸福日记和日程提醒不受影响/);
   assert.match(settings, /proactiveMessagesSaving/);
 });
