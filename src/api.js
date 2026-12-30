@@ -81,7 +81,8 @@ function wait(ms) {
 }
 
 const CHAT_RELAY_ORIGIN = 'https://ourhome-network-relay.onrender.com';
-const RELAY_COLD_START_RETRY_MS = 3500;
+const DEFAULT_GENERATION_RELAY_RETRY_DELAYS_MS = [2000, 4000, 6000, 8000];
+let generationRelayRetryDelaysMs = [...DEFAULT_GENERATION_RELAY_RETRY_DELAYS_MS];
 const RELAYABLE_GENERATION_STATUS = new Set([502, 503, 504]);
 function isIdempotentGenerationPath(pathname) {
   const parts = String(pathname || '').split('/').filter(Boolean);
@@ -98,23 +99,34 @@ async function retryGenerationViaRelay(url, options, headers, originalResponse) 
   const parsed = parsedUrl(url);
   if (!parsed || !isIdempotentGenerationPath(parsed.pathname)) return originalResponse;
 
-  // Backend chat-generation routes reserve X-OurHome-Request-Id for one hour.
-  // Repeating this exact request through the long-lived relay joins the original
-  // model call or replays its stored response; it must never create a new turn.
+  // These generation routes reserve X-OurHome-Request-Id. Replaying the exact
+  // request through the relay joins/replays the original generation instead of
+  // starting a second turn or charging for a second model call.
   const relayUrl = new URL(`${parsed.pathname}${parsed.search}`, CHAT_RELAY_ORIGIN).toString();
-  let response;
-  for (let attempt = 0; attempt < 2; attempt += 1) {
+  let lastResponse = originalResponse || null;
+
+  // Give a waking Render Free instance a bounded 20-second retry window. Retry
+  // 502/503/504 and transport drops, but never retry a structured backend error.
+  for (let attempt = 0; attempt <= generationRelayRetryDelaysMs.length; attempt += 1) {
     try {
-      response = await fetch(relayUrl, { ...options, headers });
+      const response = await fetch(relayUrl, { ...options, headers });
+      lastResponse = response;
+      if (!RELAYABLE_GENERATION_STATUS.has(response.status)) return response;
+
+      let payload = null;
+      try { payload = await response.clone().json(); } catch { /* gateway HTML or empty body */ }
+      if (payload?.userMessage) return response;
     } catch {
-      return originalResponse;
+      // The relay may reset the connection during cold start. The same request
+      // id and body make the next bounded attempt safe.
     }
-    if (response.status !== 503 || attempt > 0) return response;
-    // Free Render instances can briefly return 503 while waking. Retry once with
-    // the same id and body so backend idempotency absorbs the duplicate safely.
-    await wait(RELAY_COLD_START_RETRY_MS);
+
+    if (attempt < generationRelayRetryDelaysMs.length) {
+      await wait(generationRelayRetryDelaysMs[attempt]);
+    }
   }
-  return response || originalResponse;
+
+  return lastResponse;
 }
 
 function parsedUrl(value) {
@@ -646,3 +658,11 @@ export async function apiFetch(url, options = {}) {
     },
   });
 }
+
+export const __apiFetchTest = {
+  setGenerationRelayRetryDelaysForTest(value) {
+    generationRelayRetryDelaysMs = Array.isArray(value)
+      ? value.map(Number).filter(delay => Number.isFinite(delay) && delay >= 0).slice(0, 10)
+      : [...DEFAULT_GENERATION_RELAY_RETRY_DELAYS_MS];
+  },
+};
