@@ -140,6 +140,9 @@ export default function App({ initialView = 'chat', onHome }) {
   const [dailyJournalEnabled, setDailyJournalEnabled] = useState(true);
   const [dailyJournalTime, setDailyJournalTime] = useState('23:30');
   const [dailyJournalSaved, setDailyJournalSaved] = useState(false);
+  const [proactiveMessagesEnabled, setProactiveMessagesEnabled] = useState(true);
+  const [proactiveMessagesSaving, setProactiveMessagesSaving] = useState(false);
+  const [proactiveMessagesStatus, setProactiveMessagesStatus] = useState('');
   const [systemPromptInput, setSystemPromptInput] = useState("");
   const [availableModels, setAvailableModels] = useState([]);
   const [modelsLoading, setModelsLoading] = useState(false);
@@ -694,6 +697,7 @@ export default function App({ initialView = 'chat', onHome }) {
     }
     if (typeof data?.daily_journal_enabled === 'boolean') setDailyJournalEnabled(data.daily_journal_enabled);
     if (data?.daily_journal_time) setDailyJournalTime(String(data.daily_journal_time).slice(0, 5));
+    if (typeof data?.proactive_messages_enabled === 'boolean') setProactiveMessagesEnabled(data.proactive_messages_enabled);
     const preferredModel = data?.selected_model || '';
     const modelChangedWhileLoading = modelSelectionVersionRef.current !== selectionVersionAtLoad;
     if (preferredModel && !modelChangedWhileLoading) {
@@ -735,6 +739,32 @@ export default function App({ initialView = 'chat', onHome }) {
         setDailyJournalSaved(true);
       })
       .catch(console.error);
+  };
+
+  const saveProactiveMessagesEnabled = async value => {
+    if (proactiveMessagesSaving || typeof value !== 'boolean') return;
+    const previous = proactiveMessagesEnabled;
+    setProactiveMessagesEnabled(value);
+    setProactiveMessagesSaving(true);
+    setProactiveMessagesStatus('保存中…');
+    try {
+      const response = await apiFetch(`${BACKEND}/settings`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ proactive_messages_enabled: value }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data?.error || '主动消息设置没有保存成功');
+      setProactiveMessagesEnabled(typeof data?.proactive_messages_enabled === 'boolean'
+        ? data.proactive_messages_enabled
+        : value);
+      setProactiveMessagesStatus('已保存');
+    } catch (error) {
+      setProactiveMessagesEnabled(previous);
+      setProactiveMessagesStatus(error?.message || '主动消息设置没有保存成功');
+    } finally {
+      setProactiveMessagesSaving(false);
+    }
   };
 
   const changeFontStyle = (key) => {
@@ -2552,6 +2582,10 @@ export default function App({ initialView = 'chat', onHome }) {
         setDailyJournalSaved={setDailyJournalSaved}
         saveDailyJournalSchedule={saveDailyJournalSchedule}
         dailyJournalSaved={dailyJournalSaved}
+        proactiveMessagesEnabled={proactiveMessagesEnabled}
+        proactiveMessagesSaving={proactiveMessagesSaving}
+        proactiveMessagesStatus={proactiveMessagesStatus}
+        saveProactiveMessagesEnabled={saveProactiveMessagesEnabled}
         enablePushNotifications={enablePushNotifications}
         subscribing={subscribing}
         myAvatarInputRef={myAvatarInputRef}
