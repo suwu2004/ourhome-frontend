@@ -38,7 +38,9 @@ export function SettingsRoom(props) {
     saveWeatherCity, weatherCitySaved, homeDayBgImage, homeNightBgImage,
     homeMemoBgImage, uploadingHomeBg, uploadHomeBackground, resetHomeBackground,
     homeBgError, setDailyJournalEnabled, setDailyJournalTime, setDailyJournalSaved,
-    saveDailyJournalSchedule, dailyJournalSaved, enablePushNotifications,
+    saveDailyJournalSchedule, dailyJournalSaved, proactiveMessagesEnabled,
+    proactiveMessagesSaving, proactiveMessagesStatus, saveProactiveMessagesEnabled,
+    enablePushNotifications,
     subscribing, myAvatarInputRef, partnerAvatarInputRef, uploadingAvatar,
     myAvatar, partnerAvatar, uploadAvatar, bgImageInputRef, bgImage, uploadingBg,
     uploadBgImage, bgColor, setBackgroundColor, resetBackground, whisperBgInputRef,
@@ -151,6 +153,26 @@ export function SettingsRoom(props) {
               <button type="button" onClick={saveDailyJournalSchedule} style={{ padding: '8px 13px', color: C.white, background: C.honey, border: 0, borderRadius: 10, cursor: 'pointer', fontSize: 11.5 }}>保存</button>
             </div>
             <div style={{ marginTop: 6, color: dailyJournalSaved ? C.honeyDeep : C.muted, fontSize: 9.5 }}>{dailyJournalSaved ? '已经按中国时间保存好。' : '按中国时间执行；每日摘要只在幸福日记中查看。'}</div>
+          </div>
+          <div style={{ padding: 12, marginBottom: 18, background: C.white, border: `1px solid ${C.border}`, borderRadius: 14 }}>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ fontSize: 12.5, color: C.text }}>陆泽主动敲门</div>
+                <div style={{ marginTop: 3, fontSize: 10, color: C.muted, lineHeight: 1.55 }}>有具体值得分享的内容时，他可以主动发消息；北京时间 22:00–08:00 不打扰，最近聊过后至少再等 90 分钟。关闭后，幸福日记和日程提醒不受影响。</div>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-label="陆泽主动敲门"
+                aria-checked={Boolean(proactiveMessagesEnabled)}
+                disabled={proactiveMessagesSaving}
+                onClick={() => saveProactiveMessagesEnabled(!proactiveMessagesEnabled)}
+                style={{ width: 44, height: 24, padding: 0, border: 0, borderRadius: 999, background: proactiveMessagesEnabled ? C.honey : C.honeyMid, position: 'relative', cursor: proactiveMessagesSaving ? 'default' : 'pointer', opacity: proactiveMessagesSaving ? .6 : 1, transition: 'background .2s', flexShrink: 0 }}
+              >
+                <span style={{ position: 'absolute', top: 2, left: proactiveMessagesEnabled ? 22 : 2, width: 20, height: 20, borderRadius: '50%', background: C.white, transition: 'left .2s', boxShadow: '0 1px 3px rgba(0,0,0,.2)' }} />
+              </button>
+            </div>
+            {proactiveMessagesStatus && <div role="status" style={{ marginTop: 7, color: proactiveMessagesStatus === '已保存' ? C.honeyDeep : proactiveMessagesStatus === '保存中…' ? C.muted : C.blushDeep, fontSize: 9.5 }}>{proactiveMessagesStatus}</div>}
           </div>
           <div style={{ padding: 12, marginBottom: 18, background: C.white, border: `1px solid ${C.border}`, borderRadius: 14 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12 }}>
