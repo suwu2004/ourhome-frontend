@@ -58,10 +58,21 @@ test('Vercel APK download route refuses an HTML response instead of serving a fa
   });
 
   const response = createResponse();
+  const chunks = [];
+  response.on('data', chunk => chunks.push(Buffer.from(chunk)));
+  const finished = new Promise((resolve, reject) => {
+    response.once('finish', resolve);
+    response.once('error', reject);
+  });
   await handler({ method: 'GET' }, response);
+  await finished;
+
   assert.equal(response.statusCode, 502);
-  assert.match(response.headers['content-type'], /application\/json/);
-  assert.match(response.readableLength === 0 ? '' : 'x', /^.*$/);
+  assert.match(response.headers['content-type'], /application\\/json/);
+  assert.deepEqual(
+    JSON.parse(Buffer.concat(chunks).toString('utf8')),
+    { error: 'APK download source did not return a binary file' },
+  );
 });
 
 test('Vercel download rewrite targets the file-streaming function, not the SPA or a GitHub redirect', async () => {
