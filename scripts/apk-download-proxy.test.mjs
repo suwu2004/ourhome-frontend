@@ -68,7 +68,7 @@ test('Vercel APK download route refuses an HTML response instead of serving a fa
   await finished;
 
   assert.equal(response.statusCode, 502);
-  assert.match(response.headers['content-type'], /application\\/json/);
+  assert.ok(response.headers['content-type'].includes('application/json'));
   assert.deepEqual(
     JSON.parse(Buffer.concat(chunks).toString('utf8')),
     { error: 'APK download source did not return a binary file' },
