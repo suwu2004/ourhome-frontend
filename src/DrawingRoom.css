@@ -154,3 +154,28 @@
   .drawing-room__stage { padding: 22px 24px 16px; }
   .drawing-room__paper { aspect-ratio: 1 / 1; }
 }
+
+.drawing-room__history-status {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  margin: 28px 4px;
+  color: var(--home-blush-deep, #c86f62);
+  text-align: center;
+}
+.drawing-room__history-status p {
+  margin: 0;
+  font-size: 11px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.drawing-room__history-status button {
+  padding: 7px 16px;
+  border: 1px solid var(--home-border, #ead8b6);
+  border-radius: 999px;
+  background: var(--home-surface, #fffaf0);
+  color: var(--home-honey-deep, #b77a1f);
+  font: inherit;
+  font-size: 11px;
+}
