@@ -14,6 +14,9 @@ let historyCalls = 0;
 let relayCalls = 0;
 let vercelCalls = 0;
 let lastRelayRequest = null;
+let seenChatRequests = [];
+let primarySignal = null;
+let vercelSignal = null;
 const storageValues = new Map();
 
 Object.defineProperty(globalThis, 'location', {
@@ -40,6 +43,59 @@ globalThis.fetch = async (input, init = {}) => {
   if (method === 'POST' && /\/api\/chat\/?$/.test(url.pathname)) {
     postCalls += 1;
     if (mode === 'recover') throw new TypeError('simulated mobile network drop');
+    if (mode === 'render-proactive') {
+      const requestHeaders = new Headers(init.headers || undefined);
+      seenChatRequests.push({
+        url: url.toString(),
+        requestId: requestHeaders.get('X-OurHome-Request-Id'),
+        authorization: requestHeaders.get('Authorization'),
+        body: init.body,
+      });
+      if (url.hostname === 'ourhome.example') {
+        primarySignal = init.signal;
+        return new Promise((resolve, reject) => {
+          init.signal?.addEventListener('abort', () => reject(new Error('primary waiter aborted')), { once: true });
+        });
+      }
+      if (url.hostname === 'ourhome-frontend.vercel.app') {
+        vercelCalls += 1;
+        vercelSignal = init.signal;
+        return new Promise((resolve, reject) => {
+          init.signal?.addEventListener('abort', () => reject(new Error('Vercel waiter aborted')), { once: true });
+        });
+      }
+      if (url.hostname === 'ourhome-network-relay.onrender.com') {
+        relayCalls += 1;
+        return new Response(JSON.stringify({ reply: 'recovered through proactive Render Relay', id: 92 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      throw new Error(`unexpected proactive hedge host ${url.hostname}`);
+    }
+    if (mode === 'render-primary-vercel') {
+      const requestHeaders = new Headers(init.headers || undefined);
+      seenChatRequests.push({
+        url: url.toString(),
+        requestId: requestHeaders.get('X-OurHome-Request-Id'),
+        authorization: requestHeaders.get('Authorization'),
+        body: init.body,
+      });
+      if (url.hostname === 'ourhome-frontend.vercel.app') {
+        primarySignal = init.signal;
+        return new Promise((resolve, reject) => {
+          init.signal?.addEventListener('abort', () => reject(new Error('Vercel primary aborted')), { once: true });
+        });
+      }
+      if (url.hostname === 'ourhome-network-relay.onrender.com') {
+        relayCalls += 1;
+        return new Response(JSON.stringify({ reply: 'rescued through Render Relay', id: 93 }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      throw new Error(`unexpected Vercel-primary hedge host ${url.hostname}`);
+    }
     if (mode === 'hedge') {
       if (url.hostname === 'ourhome.example') {
         await new Promise(resolve => setTimeout(resolve, 80));
@@ -159,7 +215,11 @@ test.afterEach(() => {
   relayCalls = 0;
   vercelCalls = 0;
   lastRelayRequest = null;
+  seenChatRequests = [];
+  primarySignal = null;
+  vercelSignal = null;
   guardTest.setRelayHedgeDelayForTest(12_000);
+  guardTest.setRenderRelayHedgeDelayForTest(20_000);
   guardTest.setRelayRetryDelaysForTest();
   guardTest.clearPersistedSendsForTest();
 });
@@ -342,6 +402,70 @@ test('a slow primary is rescued by the same idempotent request through the relay
     authorization: 'Bearer test',
     body,
   });
+});
+
+test('a stalled Netlify Chat starts Render Relay proactively before the edge timeout', async () => {
+  mode = 'render-proactive';
+  postCalls = 0;
+  relayCalls = 0;
+  vercelCalls = 0;
+  historyCalls = 0;
+  guardTest.setRelayHedgeDelayForTest(10);
+  guardTest.setRenderRelayHedgeDelayForTest(20);
+
+  const requestId = 'chat-render-proactive-123456';
+  const body = JSON.stringify({ session_id: 22, message: 'finish before the edge timeout', model: 'model-a' });
+  const response = await globalThis.fetch('https://ourhome.example/api/chat', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer test',
+      'X-OurHome-Request-Id': requestId,
+    },
+    body,
+  });
+  const data = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(data.reply, 'recovered through proactive Render Relay');
+  assert.deepEqual(seenChatRequests.map(item => item.url), [
+    'https://ourhome.example/api/chat',
+    'https://ourhome-frontend.vercel.app/api/chat',
+    'https://ourhome-network-relay.onrender.com/api/chat',
+  ]);
+  assert.ok(seenChatRequests.every(item => item.requestId === requestId));
+  assert.ok(seenChatRequests.every(item => item.authorization === 'Bearer test'));
+  assert.ok(seenChatRequests.every(item => item.body === body));
+  assert.equal(primarySignal?.aborted, true);
+  assert.equal(vercelSignal?.aborted, true);
+});
+
+test('a Vercel-primary Chat skips a duplicate Vercel request and is rescued by Render Relay', async () => {
+  mode = 'render-primary-vercel';
+  postCalls = 0;
+  relayCalls = 0;
+  vercelCalls = 0;
+  historyCalls = 0;
+  guardTest.setRenderRelayHedgeDelayForTest(10);
+
+  const requestId = 'chat-vercel-primary-123456';
+  const body = JSON.stringify({ session_id: 22, message: 'rescue the Vercel primary', model: 'model-a' });
+  const response = await globalThis.fetch('https://ourhome-frontend.vercel.app/api/chat', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: 'Bearer test',
+      'X-OurHome-Request-Id': requestId,
+    },
+    body,
+  });
+  const data = await response.json();
+
+  assert.equal(response.status, 200);
+  assert.equal(data.reply, 'rescued through Render Relay');
+  assert.equal(vercelCalls, 0, 'do not send the same request twice through the Vercel origin');
+  assert.equal(relayCalls, 1);
+  assert.equal(postCalls, 2);
 });
 
 test('a fast successful primary cancels the scheduled relay hedge', async () => {
