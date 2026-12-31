@@ -5,15 +5,15 @@ import { canUseAlternateBackend, resolveBackendUrl } from '../src/apiRoutePolicy
 
 const storage = new Map([['ourhome_token', 'test-token']]);
 
-test('Android Netlify-first route resolves API paths and enables Vercel proxy fallback', () => {
-  const primary = 'https://extraordinary-praline-7f5873.netlify.app/api';
-  const alternate = 'https://ourhome-frontend.vercel.app/api';
+test('Android Vercel-primary route keeps Render as the direct fallback', () => {
+  const primary = 'https://ourhome-frontend.vercel.app/api';
+  const alternate = 'https://ourhome-backend.onrender.com';
   const requestUrl = `${primary}/sessions/1/messages?limit=80`;
 
   assert.equal(resolveBackendUrl(requestUrl, primary, primary), requestUrl);
   assert.equal(
     resolveBackendUrl(requestUrl, primary, alternate),
-    'https://ourhome-frontend.vercel.app/api/sessions/1/messages?limit=80',
+    'https://ourhome-backend.onrender.com/sessions/1/messages?limit=80',
   );
   assert.equal(
     canUseAlternateBackend({ primaryBase: primary, alternateBase: alternate, url: requestUrl }),
@@ -22,7 +22,7 @@ test('Android Netlify-first route resolves API paths and enables Vercel proxy fa
   assert.equal(
     canUseAlternateBackend({ primaryBase: primary, alternateBase: alternate, url: requestUrl, method: 'POST' }),
     false,
-    'mutations stay single-shot on the configured primary route',
+    'mutations remain single-shot unless their route has explicit server idempotency',
   );
   assert.equal(
     resolveBackendUrl('/api/sessions', '/api', '/api'),
@@ -638,10 +638,10 @@ test('Android Netlify primary keeps Vercel as a safe-read alternate', () => {
   }), false, 'identical primary and alternate routes are not a fallback');
 });
 
-test('Android build config uses the previously verified Netlify primary and Vercel proxy backup', async () => {
+test('Android build config uses Vercel as primary and direct Render as the fallback', async () => {
   const env = await readFile(new URL('../.env.android', import.meta.url), 'utf8');
-  assert.match(env, /^VITE_BACKEND_URL=https:\/\/extraordinary-praline-7f5873\.netlify\.app\/api\s*$/m);
-  assert.match(env, /^VITE_DIRECT_BACKEND_URL=https:\/\/ourhome-frontend\.vercel\.app\/api\s*$/m);
+  assert.match(env, /^VITE_BACKEND_URL=https:\/\/ourhome-frontend\.vercel\.app\/api\s*$/m);
+  assert.match(env, /^VITE_DIRECT_BACKEND_URL=https:\/\/ourhome-backend\.onrender\.com\s*$/m);
 });
 
 test('cloud recheck bypasses HTTP validators and treats a 304 probe as reachable', async () => {
