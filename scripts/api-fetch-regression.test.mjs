@@ -873,6 +873,68 @@ test('a slow idempotent generation starts the Vercel hedge without changing requ
   assert.equal(primarySignal?.aborted, true, 'the abandoned primary waiter should be cancelled after the hedge wins');
 });
 
+test('a stalled Vercel hedge is joined by Render Relay before the proxy timeout', async () => {
+  const fresh = await import(`../src/api.js?generation-relay-hedge=${Date.now()}`);
+  fresh.__apiFetchTest.setGenerationVercelHedgeDelayForTest(0);
+  fresh.__apiFetchTest.setGenerationRelayHedgeDelayForTest(0);
+  storage.set('ourhome_token', 'test-token');
+  const requestId = 'generation-relay-hedge-1234';
+  const body = JSON.stringify({ session_id: 22, model: 'model-a' });
+  const seen = [];
+  let primarySignal = null;
+  let vercelSignal = null;
+
+  globalThis.fetch = async (url, options = {}) => {
+    const headers = new Headers(options.headers || {});
+    seen.push({
+      url: String(url),
+      method: String(options.method || 'GET').toUpperCase(),
+      requestId: headers.get('X-OurHome-Request-Id'),
+      authorization: headers.get('Authorization'),
+      body: options.body || '',
+    });
+
+    if (String(url) === '/api/chat/regenerate') {
+      primarySignal = options.signal;
+      return new Promise(() => {});
+    }
+    if (String(url) === 'https://ourhome-frontend.vercel.app/api/chat/regenerate') {
+      vercelSignal = options.signal;
+      return new Promise(() => {});
+    }
+    if (String(url) === 'https://ourhome-network-relay.onrender.com/api/chat/regenerate') {
+      return new Response('{"reply":"returned through Render Relay"}', {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    throw new Error(`unexpected URL ${url}`);
+  };
+
+  const response = await fresh.apiFetch('/api/chat/regenerate', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-OurHome-Request-Id': requestId,
+    },
+    body,
+  });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { reply: 'returned through Render Relay' });
+  assert.deepEqual(seen.map(item => item.url), [
+    '/api/chat/regenerate',
+    'https://ourhome-frontend.vercel.app/api/chat/regenerate',
+    'https://ourhome-network-relay.onrender.com/api/chat/regenerate',
+  ]);
+  assert.ok(seen.every(item => item.method === 'POST'));
+  assert.ok(seen.every(item => item.requestId === requestId));
+  assert.ok(seen.every(item => item.authorization === 'Bearer test-token'));
+  assert.ok(seen.every(item => item.body === body));
+  assert.equal(primarySignal?.aborted, true);
+  assert.equal(vercelSignal?.aborted, true);
+});
+
 test('idempotent generation relay retries 502 and transport drops with the same request identity', async () => {
   const fresh = await import(`../src/api.js?generation-relay-cold-start=${Date.now()}`);
   fresh.__apiFetchTest.setGenerationRelayRetryDelaysForTest([0, 0, 0]);
