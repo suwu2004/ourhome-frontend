@@ -225,20 +225,62 @@ async function fetchIdempotentGenerationWithHedge(url, options, headers) {
     error => ({ source: 'primary', error }),
   );
 
-  let first;
   if (!canUseVercelHedge) {
-    first = await primaryPromise;
-  } else {
-    let hedgeTimer;
-    const hedgeDue = new Promise(resolve => {
-      hedgeTimer = setTimeout(
-        () => resolve({ source: 'hedge-due' }),
-        Math.max(0, Number(generationVercelHedgeDelayMs) || 0),
+    // When the primary is already Vercel, there is no second Vercel origin to
+    // hedge against. Still bring Render Relay in after the same bounded wait.
+    const relayController = new AbortController();
+    let relayPromise = null;
+    const startRelay = originalResponse => {
+      if (!relayPromise) {
+        relayPromise = retryGenerationViaRelay(
+          url,
+          options,
+          headers,
+          originalResponse || null,
+          relayController.signal,
+        ).then(
+          response => ({ source: 'relay', response }),
+          error => ({ source: 'relay', error }),
+        );
+      }
+      return relayPromise;
+    };
+
+    let relayTimer;
+    const relayDue = new Promise(resolve => {
+      relayTimer = setTimeout(
+        () => startRelay(null).then(resolve),
+        Math.max(0, Number(generationRelayHedgeDelayMs) || 0),
       );
     });
-    first = await Promise.race([primaryPromise, hedgeDue]);
-    if (first.source !== 'hedge-due') clearTimeout(hedgeTimer);
+    const result = await Promise.race([primaryPromise, relayDue]);
+
+    if (result.response && await isFinalGenerationResponse(result.response)) {
+      clearTimeout(relayTimer);
+      if (result.source === 'primary') relayController.abort();
+      else primaryController.abort();
+      return result.response;
+    }
+
+    clearTimeout(relayTimer);
+    if (result.source === 'relay') primaryController.abort();
+    const relayed = result.source === 'relay'
+      ? result
+      : await startRelay(result.response || null);
+    if (relayed.response) return relayed.response;
+    throw result.error || relayed.error || new Error('备用线路没有确认生成结果');
   }
+
+  let first;
+  let hedgeTimer;
+  const hedgeDue = new Promise(resolve => {
+    hedgeTimer = setTimeout(
+      () => resolve({ source: 'hedge-due' }),
+      Math.max(0, Number(generationVercelHedgeDelayMs) || 0),
+    );
+  });
+  first = await Promise.race([primaryPromise, hedgeDue]);
+  if (first.source !== 'hedge-due') clearTimeout(hedgeTimer);
 
   if (first.source !== 'hedge-due') {
     if (first.response) {
