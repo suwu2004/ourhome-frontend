@@ -46,5 +46,6 @@ test('history request failures are not presented as an empty album and can be re
   assert.match(drawing, /const \[historyError, setHistoryError\] = useState\(''\)/);
   assert.match(drawing, /小画册暂时没连上/);
   assert.match(drawing, /重新加载/);
+  assert.match(drawing, /小画册返回的数据格式不正确/);
   assert.match(drawing, /historyError \? '连接异常'/);
 });
