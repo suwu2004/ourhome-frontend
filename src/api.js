@@ -85,7 +85,9 @@ const GENERATION_VERCEL_PROXY_ORIGIN = 'https://ourhome-frontend.vercel.app';
 const GENERATION_VERCEL_PROXY_TIMEOUT_MS = 125_000;
 const GENERATION_RELAY_PROXY_TIMEOUT_MS = 305_000;
 const DEFAULT_GENERATION_VERCEL_HEDGE_DELAY_MS = 12_000;
+const DEFAULT_GENERATION_RELAY_HEDGE_DELAY_MS = 20_000;
 let generationVercelHedgeDelayMs = DEFAULT_GENERATION_VERCEL_HEDGE_DELAY_MS;
+let generationRelayHedgeDelayMs = DEFAULT_GENERATION_RELAY_HEDGE_DELAY_MS;
 const DEFAULT_GENERATION_RELAY_RETRY_DELAYS_MS = [2000, 4000, 6000, 8000];
 let generationRelayRetryDelaysMs = [...DEFAULT_GENERATION_RELAY_RETRY_DELAYS_MS];
 const RELAYABLE_GENERATION_STATUS = new Set([502, 503, 504]);
@@ -249,27 +251,73 @@ async function fetchIdempotentGenerationWithHedge(url, options, headers) {
     response => ({ source: 'vercel', response }),
     error => ({ source: 'vercel', error }),
   );
-  const second = await Promise.race([primaryPromise, vercelPromise]);
 
+  // Do not wait for Vercel's full 125-second timeout before trying Render Relay.
+  // The relay joins the same backend idempotency entry, so it is safe to hedge it
+  // while the original and Vercel requests are still waiting on the same generation.
+  const relayController = new AbortController();
+  let relayPromise = null;
+  const startRelay = originalResponse => {
+    if (!relayPromise) {
+      relayPromise = retryGenerationViaRelay(
+        url,
+        options,
+        headers,
+        originalResponse || null,
+        relayController.signal,
+      ).then(
+        response => ({ source: 'relay', response }),
+        error => ({ source: 'relay', error }),
+      );
+    }
+    return relayPromise;
+  };
+
+  let relayTimer;
+  const relayDue = new Promise(resolve => {
+    const delayFromVercelStart = Math.max(
+      0,
+      Number(generationRelayHedgeDelayMs) - Number(generationVercelHedgeDelayMs),
+    );
+    relayTimer = setTimeout(
+      () => startRelay(null).then(resolve),
+      delayFromVercelStart,
+    );
+  });
+
+  const second = await Promise.race([primaryPromise, vercelPromise, relayDue]);
   if (second.response && await isFinalGenerationResponse(second.response)) {
-    if (second.source === 'primary') vercelController.abort();
-    else primaryController.abort();
+    clearTimeout(relayTimer);
+    if (second.source === 'primary') {
+      vercelController.abort();
+      relayController.abort();
+    } else if (second.source === 'vercel') {
+      primaryController.abort();
+      relayController.abort();
+    } else {
+      primaryController.abort();
+      vercelController.abort();
+    }
     return second.response;
   }
 
-  // The first route either dropped or returned a gateway response. Stop the
-  // losing waiter and let Render Relay join/replay the same idempotent request.
+  // A gateway response or transport drop is not a successful generation result.
+  // Start Relay immediately if its hedge timer has not fired; otherwise join the
+  // existing Relay attempt. Cancel the other waiters without cancelling the model
+  // generation already reserved by the server-side request id.
+  clearTimeout(relayTimer);
   if (second.source === 'primary') vercelController.abort();
-  else primaryController.abort();
+  else if (second.source === 'vercel') primaryController.abort();
+  else {
+    primaryController.abort();
+    vercelController.abort();
+  }
 
-  const relayed = await retryGenerationViaRelay(
-    url,
-    options,
-    headers,
-    second.response || null,
-  );
-  if (relayed) return relayed;
-  throw second.error || new Error('备用线路没有确认生成结果');
+  const relayed = second.source === 'relay'
+    ? second
+    : await startRelay(second.response || null);
+  if (relayed.response) return relayed.response;
+  throw second.error || relayed.error || new Error('备用线路没有确认生成结果');
 }
 function parsedUrl(value) {
   try {
@@ -811,5 +859,10 @@ export const __apiFetchTest = {
     generationVercelHedgeDelayMs = Number.isFinite(Number(value))
       ? Math.max(0, Number(value))
       : DEFAULT_GENERATION_VERCEL_HEDGE_DELAY_MS;
+  },
+  setGenerationRelayHedgeDelayForTest(value) {
+    generationRelayHedgeDelayMs = Number.isFinite(Number(value))
+      ? Math.max(0, Number(value))
+      : DEFAULT_GENERATION_RELAY_HEDGE_DELAY_MS;
   },
 };
