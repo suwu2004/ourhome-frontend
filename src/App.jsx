@@ -2220,7 +2220,9 @@ export default function App({ initialView = 'chat', onHome }) {
           ? "这个模型暂时没有可用线路。换好模型后，点下面的“重新生成”就能接着聊。"
           : isVisionUnavailableError(err)
             ? friendlyError
-            : "连接好像有点问题…消息已经留在这里，可以再试一次。",
+            : ['model_rate_limited', 'model_provider_busy', 'model_quota_exceeded'].includes(err?.code)
+              ? friendlyError
+              : "连接好像有点问题…消息已经留在这里，可以再试一次。",
         createdAt: errorCreatedAt,
         time: formatMsgTime(errorCreatedAt),
       }]);
