@@ -81,6 +81,13 @@ function wait(ms) {
 }
 
 const CHAT_RELAY_ORIGIN = 'https://ourhome-network-relay.onrender.com';
+const GENERATION_VERCEL_PROXY_ORIGIN = 'https://ourhome-frontend.vercel.app';
+const GENERATION_VERCEL_PROXY_TIMEOUT_MS = 125_000;
+const GENERATION_RELAY_PROXY_TIMEOUT_MS = 305_000;
+const DEFAULT_GENERATION_VERCEL_HEDGE_DELAY_MS = 12_000;
+const DEFAULT_GENERATION_RELAY_HEDGE_DELAY_MS = 20_000;
+let generationVercelHedgeDelayMs = DEFAULT_GENERATION_VERCEL_HEDGE_DELAY_MS;
+let generationRelayHedgeDelayMs = DEFAULT_GENERATION_RELAY_HEDGE_DELAY_MS;
 const DEFAULT_GENERATION_RELAY_RETRY_DELAYS_MS = [2000, 4000, 6000, 8000];
 let generationRelayRetryDelaysMs = [...DEFAULT_GENERATION_RELAY_RETRY_DELAYS_MS];
 const RELAYABLE_GENERATION_STATUS = new Set([502, 503, 504]);
@@ -94,8 +101,8 @@ function isIdempotentGenerationPath(pathname) {
   );
 }
 
-async function retryGenerationViaRelay(url, options, headers, originalResponse) {
-  if (requestMethod(options) !== 'POST' || options.signal) return originalResponse;
+async function retryGenerationViaRelay(url, options, headers, originalResponse, signal = null) {
+  if (requestMethod(options) !== 'POST' || options.signal || signal?.aborted) return originalResponse;
   const parsed = parsedUrl(url);
   if (!parsed || !isIdempotentGenerationPath(parsed.pathname)) return originalResponse;
 
@@ -104,31 +111,264 @@ async function retryGenerationViaRelay(url, options, headers, originalResponse) 
   // starting a second turn or charging for a second model call.
   const relayUrl = new URL(`${parsed.pathname}${parsed.search}`, CHAT_RELAY_ORIGIN).toString();
   let lastResponse = originalResponse || null;
+  let lastError = null;
+  const deadline = Date.now() + GENERATION_RELAY_PROXY_TIMEOUT_MS;
 
-  // Give a waking Render Free instance a bounded 20-second retry window. Retry
-  // 502/503/504 and transport drops, but never retry a structured backend error.
+  // Use one bounded end-to-end budget. A slow generation may take over a minute;
+  // each relay attempt can wait for the remaining budget instead of inheriting a
+  // short browser/proxy timeout, while cold-start retries remain bounded.
   for (let attempt = 0; attempt <= generationRelayRetryDelaysMs.length; attempt += 1) {
+    if (signal?.aborted) break;
+    const remainingMs = deadline - Date.now();
+    if (remainingMs <= 0) break;
+
+    const controller = new AbortController();
+    let timeout = null;
+    const abort = () => {
+      if (timeout !== null) clearTimeout(timeout);
+      controller.abort();
+    };
+    if (signal?.aborted) break;
+    signal?.addEventListener('abort', abort, { once: true });
+    timeout = setTimeout(() => controller.abort(), remainingMs);
     try {
-      const response = await fetch(relayUrl, { ...options, headers });
+      const response = await fetch(relayUrl, {
+        ...options,
+        headers,
+        signal: controller.signal,
+      });
       lastResponse = response;
-      if (!RELAYABLE_GENERATION_STATUS.has(response.status)) return response;
+    } catch (error) {
+      lastError = error;
+      lastResponse = lastResponse || null;
+    } finally {
+      clearTimeout(timeout);
+      signal?.removeEventListener('abort', abort);
+    }
+
+    if (lastResponse) {
+      if (!RELAYABLE_GENERATION_STATUS.has(lastResponse.status)) return lastResponse;
 
       let payload = null;
-      try { payload = await response.clone().json(); } catch { /* gateway HTML or empty body */ }
-      if (payload?.userMessage) return response;
-    } catch {
-      // The relay may reset the connection during cold start. The same request
-      // id and body make the next bounded attempt safe.
+      try { payload = await lastResponse.clone().json(); } catch { /* gateway HTML or empty body */ }
+      // A structured backend error is final; do not hide it behind another relay attempt.
+      if (payload?.userMessage) return lastResponse;
     }
 
     if (attempt < generationRelayRetryDelaysMs.length) {
-      await wait(generationRelayRetryDelaysMs[attempt]);
+      if (signal?.aborted) break;
+      const delay = Math.min(generationRelayRetryDelaysMs[attempt], Math.max(0, deadline - Date.now()));
+      if (delay < 0) break;
+      await wait(delay);
     }
   }
 
-  return lastResponse;
+  if (lastResponse) return lastResponse;
+  if (lastError) throw lastError;
+  return null;
 }
 
+async function isFinalGenerationResponse(response) {
+  if (!response) return false;
+  if (response.ok || !RELAYABLE_GENERATION_STATUS.has(response.status)) return true;
+  try {
+    const payload = await response.clone().json();
+    return Boolean(payload?.userMessage);
+  } catch {
+    return false;
+  }
+}
+
+async function fetchGenerationViaVercel(url, options, headers, signal = null) {
+  const parsed = parsedUrl(url);
+  if (!parsed || parsed.origin === GENERATION_VERCEL_PROXY_ORIGIN || signal?.aborted) return null;
+
+  const rawPath = `${parsed.pathname}${parsed.search}`;
+  const path = rawPath.startsWith('/api/')
+    ? rawPath
+    : `/api${rawPath.startsWith('/') ? rawPath : `/${rawPath}`}`;
+  const proxyUrl = new URL(path, GENERATION_VERCEL_PROXY_ORIGIN).toString();
+  const controller = new AbortController();
+  let timeout = null;
+  const abort = () => {
+    if (timeout !== null) clearTimeout(timeout);
+    controller.abort();
+  };
+  if (signal?.aborted) return null;
+  signal?.addEventListener('abort', abort, { once: true });
+  timeout = setTimeout(() => controller.abort(), GENERATION_VERCEL_PROXY_TIMEOUT_MS);
+
+  try {
+    return await fetch(proxyUrl, {
+      ...options,
+      headers,
+      signal: controller.signal,
+    });
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timeout);
+    signal?.removeEventListener('abort', abort);
+  }
+}
+
+async function fetchIdempotentGenerationWithHedge(url, options, headers) {
+  const parsed = parsedUrl(url);
+  const canUseVercelHedge = Boolean(parsed && parsed.origin !== GENERATION_VERCEL_PROXY_ORIGIN);
+  const primaryController = new AbortController();
+  const primaryPromise = fetch(url, {
+    ...options,
+    headers,
+    signal: primaryController.signal,
+  }).then(
+    response => ({ source: 'primary', response }),
+    error => ({ source: 'primary', error }),
+  );
+
+  if (!canUseVercelHedge) {
+    // When the primary is already Vercel, there is no second Vercel origin to
+    // hedge against. Still bring Render Relay in after the same bounded wait.
+    const relayController = new AbortController();
+    let relayPromise = null;
+    const startRelay = originalResponse => {
+      if (!relayPromise) {
+        relayPromise = retryGenerationViaRelay(
+          url,
+          options,
+          headers,
+          originalResponse || null,
+          relayController.signal,
+        ).then(
+          response => ({ source: 'relay', response }),
+          error => ({ source: 'relay', error }),
+        );
+      }
+      return relayPromise;
+    };
+
+    let relayTimer;
+    const relayDue = new Promise(resolve => {
+      relayTimer = setTimeout(
+        () => startRelay(null).then(resolve),
+        Math.max(0, Number(generationRelayHedgeDelayMs) || 0),
+      );
+    });
+    const result = await Promise.race([primaryPromise, relayDue]);
+
+    if (result.response && await isFinalGenerationResponse(result.response)) {
+      clearTimeout(relayTimer);
+      if (result.source === 'primary') relayController.abort();
+      else primaryController.abort();
+      return result.response;
+    }
+
+    clearTimeout(relayTimer);
+    if (result.source === 'relay') primaryController.abort();
+    const relayed = result.source === 'relay'
+      ? result
+      : await startRelay(result.response || null);
+    if (relayed.response) return relayed.response;
+    throw result.error || relayed.error || new Error('备用线路没有确认生成结果');
+  }
+
+  let first;
+  let hedgeTimer;
+  const hedgeDue = new Promise(resolve => {
+    hedgeTimer = setTimeout(
+      () => resolve({ source: 'hedge-due' }),
+      Math.max(0, Number(generationVercelHedgeDelayMs) || 0),
+    );
+  });
+  first = await Promise.race([primaryPromise, hedgeDue]);
+  if (first.source !== 'hedge-due') clearTimeout(hedgeTimer);
+
+  if (first.source !== 'hedge-due') {
+    if (first.response) {
+      if (await isFinalGenerationResponse(first.response)) return first.response;
+      return retryGenerationViaRelay(url, options, headers, first.response);
+    }
+
+    const relayed = await retryGenerationViaRelay(url, options, headers, null);
+    if (relayed) return relayed;
+    throw first.error || new Error('生成请求没有收到上游响应');
+  }
+
+  // Start a long-lived Vercel proxy hedge only when the configured primary is
+  // another origin. It reuses the same request id/body/auth; backend idempotency
+  // makes concurrent delivery one paid generation rather than duplicate work.
+  const vercelController = new AbortController();
+  const vercelPromise = fetchGenerationViaVercel(url, options, headers, vercelController.signal).then(
+    response => ({ source: 'vercel', response }),
+    error => ({ source: 'vercel', error }),
+  );
+
+  // Do not wait for Vercel's full 125-second timeout before trying Render Relay.
+  // The relay joins the same backend idempotency entry, so it is safe to hedge it
+  // while the original and Vercel requests are still waiting on the same generation.
+  const relayController = new AbortController();
+  let relayPromise = null;
+  const startRelay = originalResponse => {
+    if (!relayPromise) {
+      relayPromise = retryGenerationViaRelay(
+        url,
+        options,
+        headers,
+        originalResponse || null,
+        relayController.signal,
+      ).then(
+        response => ({ source: 'relay', response }),
+        error => ({ source: 'relay', error }),
+      );
+    }
+    return relayPromise;
+  };
+
+  let relayTimer;
+  const relayDue = new Promise(resolve => {
+    const delayFromVercelStart = Math.max(
+      0,
+      Number(generationRelayHedgeDelayMs) - Number(generationVercelHedgeDelayMs),
+    );
+    relayTimer = setTimeout(
+      () => startRelay(null).then(resolve),
+      delayFromVercelStart,
+    );
+  });
+
+  const second = await Promise.race([primaryPromise, vercelPromise, relayDue]);
+  if (second.response && await isFinalGenerationResponse(second.response)) {
+    clearTimeout(relayTimer);
+    if (second.source === 'primary') {
+      vercelController.abort();
+      relayController.abort();
+    } else if (second.source === 'vercel') {
+      primaryController.abort();
+      relayController.abort();
+    } else {
+      primaryController.abort();
+      vercelController.abort();
+    }
+    return second.response;
+  }
+
+  // A gateway response or transport drop is not a successful generation result.
+  // Start Relay immediately if its hedge timer has not fired; otherwise join the
+  // existing Relay attempt. Cancel the other waiters without cancelling the model
+  // generation already reserved by the server-side request id.
+  clearTimeout(relayTimer);
+  if (second.source === 'primary') vercelController.abort();
+  else if (second.source === 'vercel') primaryController.abort();
+  else {
+    primaryController.abort();
+    vercelController.abort();
+  }
+
+  const relayed = second.source === 'relay'
+    ? second
+    : await startRelay(second.response || null);
+  if (relayed.response) return relayed.response;
+  throw second.error || relayed.error || new Error('备用线路没有确认生成结果');
+}
 function parsedUrl(value) {
   try {
     return new URL(String(value || ''), globalThis.location?.origin || 'https://ourhome.local');
@@ -540,6 +780,8 @@ export async function apiFetch(url, options = {}) {
   const method = requestMethod(options);
   const mutationRequestId = headers.get('X-OurHome-Request-Id') || '';
   const requestUrl = backendUrl(url);
+  const idempotentGenerationRequest = method === 'POST'
+    && isIdempotentGenerationPath(parsedUrl(requestUrl)?.pathname);
   let response;
   let primaryError = null;
 
@@ -551,25 +793,23 @@ export async function apiFetch(url, options = {}) {
 
   if (!response) {
     try {
-      // Only idempotent reads get one quiet retry. Writes, Chat sends and model calls
-      // remain strictly single-shot so a network wobble can never duplicate data or cost.
-      response = await fetchWithSafeReadRetry(requestUrl, options, headers);
-      if (RELAYABLE_GENERATION_STATUS.has(response.status)) {
-        response = await retryGenerationViaRelay(requestUrl, options, headers, response);
+      if (idempotentGenerationRequest && !options.signal) {
+        // Generation calls may outlive the primary proxy. Start a Vercel hedge
+        // after 12 seconds, then let Render Relay handle transient gateway/network
+        // failures with the same idempotency key and one bounded long-request budget.
+        response = await fetchIdempotentGenerationWithHedge(requestUrl, options, headers);
+      } else {
+        // Only idempotent reads get one quiet retry. Ordinary writes and sends
+        // remain strictly single-shot so a network wobble cannot duplicate data or cost.
+        response = await fetchWithSafeReadRetry(requestUrl, options, headers);
+        if (RELAYABLE_GENERATION_STATUS.has(response.status)) {
+          response = await retryGenerationViaRelay(requestUrl, options, headers, response);
+        }
       }
     } catch (error) {
       primaryError = error;
-      // Generation endpoints have server-side request-id idempotency. If the
-      // primary transport drops before returning an HTTP status, replay the exact
-      // request through the long-lived relay rather than falling straight to UI recovery.
-      if (requestMethod(options) === 'POST'
-        && isIdempotentGenerationPath(parsedUrl(requestUrl)?.pathname)) {
-        const relayed = await retryGenerationViaRelay(requestUrl, options, headers, null);
-        if (relayed) {
-          response = relayed;
-          primaryError = null;
-        }
-      }
+      // Caller-owned abort signals keep their semantics; do not launch extra
+      // generation routes after the caller explicitly supplied one.
     }
   }
 
@@ -664,5 +904,15 @@ export const __apiFetchTest = {
     generationRelayRetryDelaysMs = Array.isArray(value)
       ? value.map(Number).filter(delay => Number.isFinite(delay) && delay >= 0).slice(0, 10)
       : [...DEFAULT_GENERATION_RELAY_RETRY_DELAYS_MS];
+  },
+  setGenerationVercelHedgeDelayForTest(value) {
+    generationVercelHedgeDelayMs = Number.isFinite(Number(value))
+      ? Math.max(0, Number(value))
+      : DEFAULT_GENERATION_VERCEL_HEDGE_DELAY_MS;
+  },
+  setGenerationRelayHedgeDelayForTest(value) {
+    generationRelayHedgeDelayMs = Number.isFinite(Number(value))
+      ? Math.max(0, Number(value))
+      : DEFAULT_GENERATION_RELAY_HEDGE_DELAY_MS;
   },
 };
