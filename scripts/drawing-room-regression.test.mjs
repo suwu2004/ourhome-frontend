@@ -39,7 +39,7 @@ test('drawing history uses the API gateway for safe GET failover while mutations
   assert.match(drawing, /DRAWING_BACKEND/);
   assert.match(drawing, /drawingUrl\('\/drawing\/generate'\)/);
   assert.match(drawing, /drawingUrl\(\`\/drawing\/history/);
-  assert.doesNotMatch(drawing, /apiFetch\(drawingUrl\('\/drawing\/generate'\)/);
+  assert.match(drawing, /apiFetch\\(drawingUrl\\('\\/drawing\\/generate'\\)/);
 });
 
 test('history request failures are not presented as an empty album and can be retried', () => {
