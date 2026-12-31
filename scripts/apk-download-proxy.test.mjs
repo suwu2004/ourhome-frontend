@@ -75,11 +75,11 @@ test('Vercel APK download route refuses an HTML response instead of serving a fa
   );
 });
 
-test('Vercel download rewrite targets the file-streaming function, not the SPA or a GitHub redirect', async () => {
+test('Vercel download rewrite targets the Render binary endpoint, not the SPA or a GitHub redirect', async () => {
   const config = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
   assert.deepEqual(config.rewrites[0], {
     source: '/download/OurHome-latest.apk',
-    destination: '/api/download-latest-apk',
+    destination: 'https://ourhome-backend.onrender.com/download/OurHome-latest.apk',
   });
 });
 

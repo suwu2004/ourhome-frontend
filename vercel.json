@@ -2,7 +2,7 @@
   "rewrites": [
     {
       "source": "/download/OurHome-latest.apk",
-      "destination": "/api/download-latest-apk"
+      "destination": "https://ourhome-backend.onrender.com/download/OurHome-latest.apk"
     },
     {
       "source": "/api/:path*",
