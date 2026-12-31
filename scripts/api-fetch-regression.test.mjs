@@ -819,6 +819,60 @@ test('idempotent generation POST uses the relay for a transient HTTP 502', async
 });
 
 
+test('a slow idempotent generation starts the Vercel hedge without changing request identity', async () => {
+  const fresh = await import(`../src/api.js?generation-vercel-hedge=${Date.now()}`);
+  fresh.__apiFetchTest.setGenerationVercelHedgeDelayForTest(0);
+  storage.set('ourhome_token', 'test-token');
+  const requestId = 'generation-vercel-hedge-1234';
+  const body = JSON.stringify({ session_id: 22, model: 'model-a' });
+  const seen = [];
+  let primarySignal = null;
+
+  globalThis.fetch = async (url, options = {}) => {
+    const headers = new Headers(options.headers || {});
+    seen.push({
+      url: String(url),
+      method: String(options.method || 'GET').toUpperCase(),
+      requestId: headers.get('X-OurHome-Request-Id'),
+      authorization: headers.get('Authorization'),
+      body: options.body || '',
+    });
+
+    if (String(url) === '/api/chat/regenerate') {
+      primarySignal = options.signal;
+      // Simulate a primary route that remains open while model generation runs.
+      return new Promise(() => {});
+    }
+    if (String(url) === 'https://ourhome-frontend.vercel.app/api/chat/regenerate') {
+      return new Response('{"reply":"returned through Vercel hedge"}', {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    }
+    throw new Error(`unexpected URL ${url}`);
+  };
+
+  const response = await fresh.apiFetch('/api/chat/regenerate', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'X-OurHome-Request-Id': requestId,
+    },
+    body,
+  });
+
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), { reply: 'returned through Vercel hedge' });
+  assert.equal(seen.length, 2);
+  assert.equal(seen[0].url, '/api/chat/regenerate');
+  assert.equal(seen[1].url, 'https://ourhome-frontend.vercel.app/api/chat/regenerate');
+  assert.ok(seen.every(item => item.method === 'POST'));
+  assert.ok(seen.every(item => item.requestId === requestId));
+  assert.ok(seen.every(item => item.authorization === 'Bearer test-token'));
+  assert.ok(seen.every(item => item.body === body));
+  assert.equal(primarySignal?.aborted, true, 'the abandoned primary waiter should be cancelled after the hedge wins');
+});
+
 test('idempotent generation relay retries 502 and transport drops with the same request identity', async () => {
   const fresh = await import(`../src/api.js?generation-relay-cold-start=${Date.now()}`);
   fresh.__apiFetchTest.setGenerationRelayRetryDelaysForTest([0, 0, 0]);
