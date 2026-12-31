@@ -123,10 +123,14 @@ async function retryGenerationViaRelay(url, options, headers, originalResponse, 
     if (remainingMs <= 0) break;
 
     const controller = new AbortController();
-    const abort = () => controller.abort();
+    let timeout = null;
+    const abort = () => {
+      if (timeout !== null) clearTimeout(timeout);
+      controller.abort();
+    };
     if (signal?.aborted) break;
     signal?.addEventListener('abort', abort, { once: true });
-    const timeout = setTimeout(abort, remainingMs);
+    timeout = setTimeout(() => controller.abort(), remainingMs);
     try {
       const response = await fetch(relayUrl, {
         ...options,
@@ -185,10 +189,14 @@ async function fetchGenerationViaVercel(url, options, headers, signal = null) {
     : `/api${rawPath.startsWith('/') ? rawPath : `/${rawPath}`}`;
   const proxyUrl = new URL(path, GENERATION_VERCEL_PROXY_ORIGIN).toString();
   const controller = new AbortController();
-  const abort = () => controller.abort();
+  let timeout = null;
+  const abort = () => {
+    if (timeout !== null) clearTimeout(timeout);
+    controller.abort();
+  };
   if (signal?.aborted) return null;
   signal?.addEventListener('abort', abort, { once: true });
-  const timeout = setTimeout(abort, GENERATION_VERCEL_PROXY_TIMEOUT_MS);
+  timeout = setTimeout(() => controller.abort(), GENERATION_VERCEL_PROXY_TIMEOUT_MS);
 
   try {
     return await fetch(proxyUrl, {
