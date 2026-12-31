@@ -131,12 +131,15 @@ jobs:
         run: |
           set -euo pipefail
           cp android/app/build/outputs/apk/release/app-release.apk "$OURHOME_RELEASE_APK"
+          cp "$OURHOME_RELEASE_APK" OurHome-latest.apk
       - name: Upload signed release APK
         if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
         uses: actions/upload-artifact@v4
         with:
           name: ${{ steps.release_identity.outputs.release_artifact }}
-          path: ${{ steps.release_identity.outputs.release_apk }}
+          path: |
+            ${{ steps.release_identity.outputs.release_apk }}
+            OurHome-latest.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -161,10 +164,10 @@ jobs:
         run: |
           set -euo pipefail
           if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" "$RELEASE_APK" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$RELEASE_TAG" "$RELEASE_APK" OurHome-latest.apk --repo "$GITHUB_REPOSITORY" --clobber
             gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --title "OurHome Android ${VERSION_NAME} · build ${VERSION_CODE}" --latest
           else
-            gh release create "$RELEASE_TAG" "$RELEASE_APK" \
+            gh release create "$RELEASE_TAG" "$RELEASE_APK" OurHome-latest.apk \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
               --title "OurHome Android ${VERSION_NAME} · build ${VERSION_CODE}" \
