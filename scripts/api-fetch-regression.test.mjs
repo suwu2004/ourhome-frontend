@@ -840,8 +840,10 @@ test('a slow idempotent generation starts the Vercel hedge without changing requ
 
     if (String(url) === '/api/chat/regenerate') {
       primarySignal = options.signal;
-      // Simulate a primary route that remains open while model generation runs.
-      return new Promise(() => {});
+      // Simulate a primary route that remains open until the hedge cancels it.
+      return new Promise((resolve, reject) => {
+        options.signal?.addEventListener('abort', () => reject(new Error('primary waiter aborted')), { once: true });
+      });
     }
     if (String(url) === 'https://ourhome-frontend.vercel.app/api/chat/regenerate') {
       return new Response('{"reply":"returned through Vercel hedge"}', {
@@ -896,11 +898,15 @@ test('a stalled Vercel hedge is joined by Render Relay before the proxy timeout'
 
     if (String(url) === '/api/chat/regenerate') {
       primarySignal = options.signal;
-      return new Promise(() => {});
+      return new Promise((resolve, reject) => {
+        options.signal?.addEventListener('abort', () => reject(new Error('primary waiter aborted')), { once: true });
+      });
     }
     if (String(url) === 'https://ourhome-frontend.vercel.app/api/chat/regenerate') {
       vercelSignal = options.signal;
-      return new Promise(() => {});
+      return new Promise((resolve, reject) => {
+        options.signal?.addEventListener('abort', () => reject(new Error('Vercel waiter aborted')), { once: true });
+      });
     }
     if (String(url) === 'https://ourhome-network-relay.onrender.com/api/chat/regenerate') {
       return new Response('{"reply":"returned through Render Relay"}', {
