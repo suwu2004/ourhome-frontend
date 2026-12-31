@@ -5,6 +5,8 @@ import './DrawingRoom.css';
 const HISTORY_LIMIT = 36;
 const DRAWING_BACKEND = (DIRECT_BACKEND || BACKEND).replace(/\/$/, '');
 const drawingUrl = path => `${DRAWING_BACKEND}${path}`;
+// History is a safe GET: use the API gateway so apiFetch can fail over to direct Render.
+const drawingHistoryUrl = path => `${BACKEND}${path}`;
 
 function DrawingMark() {
   return (
@@ -63,6 +65,7 @@ export default function DrawingRoom({ onClose }) {
   const [history, setHistory] = useState([]);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyError, setHistoryError] = useState('');
   const [drawing, setDrawing] = useState(false);
   const [busyId, setBusyId] = useState('');
   const [error, setError] = useState('');
@@ -78,15 +81,16 @@ export default function DrawingRoom({ onClose }) {
 
   const loadHistory = async ({ selectFirst = false } = {}) => {
     setHistoryLoading(true);
+    setHistoryError('');
     try {
-      const response = await apiFetch(drawingUrl(`/drawing/history?limit=${HISTORY_LIMIT}`));
+      const response = await apiFetch(drawingHistoryUrl(`/drawing/history?limit=${HISTORY_LIMIT}`));
       const { payload, raw } = await readErrorPayload(response);
       if (!response.ok) throw new Error(friendlyDrawingError(response, payload, raw, '小画册暂时没有翻开'));
       const next = Array.isArray(payload) ? payload.filter(item => item?.id) : [];
       setHistory(next);
       if (selectFirst && next[0]) selectDrawing(next[0]);
     } catch (cause) {
-      setError(cause?.message || '小画册暂时没有翻开');
+      setHistoryError(cause?.message || '小画册暂时没有翻开');
     } finally {
       setHistoryLoading(false);
     }
@@ -206,7 +210,11 @@ export default function DrawingRoom({ onClose }) {
           <strong>画画</strong>
           <span>draw together</span>
         </div>
-        <button type="button" className={`drawing-room__album ${historyOpen ? 'is-active' : ''}`} onClick={() => setHistoryOpen(value => !value)} aria-label="打开小画册" aria-expanded={historyOpen}>
+        <button type="button" className={`drawing-room__album ${historyOpen ? 'is-active' : ''}`} onClick={() => {
+          const nextOpen = !historyOpen;
+          setHistoryOpen(nextOpen);
+          if (nextOpen && !historyLoading) loadHistory({ selectFirst: !activeId });
+        }} aria-label="打开小画册" aria-expanded={historyOpen}>
           <svg viewBox="0 0 28 28" aria-hidden="true"><rect x="5" y="6" width="18" height="16" rx="3" /><path d="m7.5 19 5-5 3.4 3.2 2.2-2.2 3.4 3.4M9 10.5h.1" /></svg>
         </button>
       </header>
@@ -230,9 +238,19 @@ export default function DrawingRoom({ onClose }) {
           <aside className="drawing-room__history" aria-label="小画册">
             <div className="drawing-room__history-head">
               <strong>小画册</strong>
-              <span>{historyLoading ? '翻页中…' : `${history.length} 张`}</span>
+              <span>{historyLoading ? '翻页中…' : historyError ? '连接异常' : `${history.length} 张`}</span>
             </div>
-            {history.length === 0 && !historyLoading ? <p className="drawing-room__history-empty">第一张画还在等你。</p> : (
+            {historyError && (
+              <div className="drawing-room__history-status" role="alert">
+                <p>小画册暂时没连上：{historyError}</p>
+                <button type="button" onClick={() => loadHistory({ selectFirst: !activeId })}>重新加载</button>
+              </div>
+            )}
+            {historyLoading && history.length === 0 ? (
+              <p className="drawing-room__history-empty">正在翻开小画册……</p>
+            ) : !historyError && history.length === 0 ? (
+              <p className="drawing-room__history-empty">第一张画还在等你。</p>
+            ) : history.length > 0 ? (
               <div className="drawing-room__history-grid">
                 {history.map(item => (
                   <div className={`drawing-room__history-card ${item.id === activeId ? 'is-active' : ''}`} key={item.id}>
@@ -247,7 +265,7 @@ export default function DrawingRoom({ onClose }) {
                   </div>
                 ))}
               </div>
-            )}
+            ) : null}
           </aside>
         )}
       </div>
