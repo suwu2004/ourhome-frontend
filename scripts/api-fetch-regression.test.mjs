@@ -35,7 +35,7 @@ test('Vercel exposes a stable signed APK download path through the latest GitHub
   const config = JSON.parse(await readFile(new URL('../vercel.json', import.meta.url), 'utf8'));
   assert.deepEqual(config.rewrites[0], {
     source: '/download/OurHome-latest.apk',
-    destination: 'https://github.com/suwu2004/ourhome-frontend/releases/latest/download/OurHome-latest.apk',
+    destination: '/api/download-latest-apk',
   });
   assert.match(config.rewrites[1].source, /^\/api\//);
 });
