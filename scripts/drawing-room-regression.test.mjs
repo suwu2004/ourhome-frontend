@@ -33,19 +33,18 @@ test('drawing room keeps one-sentence generation with private cloud mini-album c
 });
 
 test('drawing history uses the API gateway for safe GET failover while mutations stay on direct Render', () => {
-  assert.match(drawing, /const drawingHistoryUrl = path => \`\$\{BACKEND\}\$\{path\}\`/);
-  assert.match(drawing, /apiFetch\(drawingHistoryUrl\(\`\/drawing\/history\?limit=/);
-  assert.match(drawing, /DIRECT_BACKEND/);
-  assert.match(drawing, /DRAWING_BACKEND/);
-  assert.match(drawing, /drawingUrl\('\/drawing\/generate'\)/);
-  assert.match(drawing, /drawingUrl\(\`\/drawing\/history/);
-  assert.match(drawing, /apiFetch\\(drawingUrl\\('\\/drawing\\/generate'\\)/);
+  assert.ok(drawing.includes('const drawingHistoryUrl = path => `${BACKEND}${path}`;'));
+  assert.ok(drawing.includes('apiFetch(drawingHistoryUrl(`/drawing/history?limit=${HISTORY_LIMIT}`))'));
+  assert.ok(drawing.includes("apiFetch(drawingUrl('/drawing/generate')"));
+  assert.ok(drawing.includes("apiFetch(drawingUrl(`/drawing/history/${encodeURIComponent(item.id)}`), { method: 'DELETE' })"));
+  assert.ok(drawing.includes('DIRECT_BACKEND'));
+  assert.ok(drawing.includes('DRAWING_BACKEND'));
 });
 
 test('history request failures are not presented as an empty album and can be retried', () => {
-  assert.match(drawing, /const \[historyError, setHistoryError\] = useState\(''\)/);
-  assert.match(drawing, /小画册暂时没连上/);
-  assert.match(drawing, /重新加载/);
-  assert.match(drawing, /小画册返回的数据格式不正确/);
-  assert.match(drawing, /historyError \? '连接异常'/);
+  assert.ok(drawing.includes("const [historyError, setHistoryError] = useState('')"));
+  assert.ok(drawing.includes('小画册暂时没连上'));
+  assert.ok(drawing.includes('重新加载'));
+  assert.ok(drawing.includes("historyError ? '连接异常'"));
+  assert.ok(drawing.includes('小画册返回的数据格式不正确'));
 });
