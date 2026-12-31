@@ -86,7 +86,8 @@ export default function DrawingRoom({ onClose }) {
       const response = await apiFetch(drawingHistoryUrl(`/drawing/history?limit=${HISTORY_LIMIT}`));
       const { payload, raw } = await readErrorPayload(response);
       if (!response.ok) throw new Error(friendlyDrawingError(response, payload, raw, '小画册暂时没有翻开'));
-      const next = Array.isArray(payload) ? payload.filter(item => item?.id) : [];
+      if (!Array.isArray(payload)) throw new Error('小画册返回的数据格式不正确，请重新加载');
+      const next = payload.filter(item => item?.id);
       setHistory(next);
       if (selectFirst && next[0]) selectDrawing(next[0]);
     } catch (cause) {
