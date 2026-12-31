@@ -1,6 +1,10 @@
 {
   "rewrites": [
     {
+      "source": "/download/OurHome-latest.apk",
+      "destination": "https://github.com/suwu2004/ourhome-frontend/releases/latest/download/OurHome-latest.apk"
+    },
+    {
       "source": "/api/:path*",
       "destination": "https://ourhome-backend.onrender.com/:path*"
     }

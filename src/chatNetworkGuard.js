@@ -19,6 +19,8 @@ const RELAY_RETRYABLE_STATUS = new Set([502, 503, 504]);
 // Begin the 120-second Vercel proxy hedge well before Netlify's fixed 26-second cutoff.
 const CHAT_RELAY_HEDGE_DELAY_MS = 12_000;
 let chatRelayHedgeDelayMs = CHAT_RELAY_HEDGE_DELAY_MS;
+const CHAT_RENDER_RELAY_HEDGE_DELAY_MS = 20_000;
+let chatRenderRelayHedgeDelayMs = CHAT_RENDER_RELAY_HEDGE_DELAY_MS;
 const activeChatRequests = new Map();
 const nativeFetch = globalThis.fetch?.bind(globalThis);
 
@@ -314,7 +316,7 @@ async function recoverChatResponse(info, headers, requestId, originalError = nul
 }
 
 async function retryLongChatThroughVercel(info, init, headers, signal = null) {
-  if (init?.signal || !info?.url) return null;
+  if (init?.signal || !info?.url || new URL(info.url).origin === CHAT_VERCEL_PROXY_ORIGIN) return null;
   const rawPath = `${info.url.pathname}${info.url.search}`;
   const path = rawPath.startsWith('/api/')
     ? rawPath
@@ -393,7 +395,7 @@ function createRelayHedge(info, init, headers, delayMs = chatRelayHedgeDelayMs) 
     startNow: () => Promise.resolve(null),
     cancel() {},
   };
-  if (init?.signal || !info?.url) return inactive;
+  if (init?.signal || !info?.url || new URL(info.url).origin === CHAT_VERCEL_PROXY_ORIGIN) return inactive;
 
   let started = false;
   let settled = false;
@@ -434,17 +436,82 @@ function createRelayHedge(info, init, headers, delayMs = chatRelayHedgeDelayMs) 
   };
 }
 
-async function relayAfterPrimaryFailure(hedge, info, init, headers) {
-  // When the primary fails early, do not skip the Vercel route merely because
-  // its normal hedge timer has not fired yet.
-  let response = await hedge.startNow();
-  if (response) {
-    let payload = null;
-    try { payload = await response.clone().json(); } catch { /* retry below */ }
-    if (response.ok || payload?.userMessage) return response;
-  }
-  hedge.cancel();
-  return retryLongChatThroughRelay(info, init, headers);
+function createRenderRelayHedge(info, init, headers, delayMs = chatRenderRelayHedgeDelayMs) {
+  const inactive = {
+    started: false,
+    promise: Promise.resolve(null),
+    startNow: () => Promise.resolve(null),
+    cancel() {},
+  };
+  if (init?.signal || !info?.url) return inactive;
+
+  let started = false;
+  let settled = false;
+  let timer = null;
+  let controller = null;
+  let finish = () => {};
+  const promise = new Promise(resolve => {
+    finish = value => {
+      if (settled) return;
+      settled = true;
+      resolve(value);
+    };
+  });
+
+  const start = () => {
+    if (started || settled) return promise;
+    started = true;
+    if (timer) clearTimeout(timer);
+    controller = new AbortController();
+    retryLongChatThroughRelay(info, init, headers, controller.signal)
+      .then(finish)
+      .catch(() => finish(null));
+    return promise;
+  };
+
+  timer = setTimeout(start, Math.max(0, Number(delayMs) || 0));
+
+  return {
+    get started() { return started; },
+    promise,
+    startNow: start,
+    cancel() {
+      if (settled) return;
+      if (timer) clearTimeout(timer);
+      controller?.abort();
+      finish(null);
+    },
+  };
+}
+
+function finalChatHedgePromise(hedge, source) {
+  return hedge.promise.then(async response => {
+    if (await isFinalRelayResponse(response)) return { source, response };
+    return new Promise(() => {});
+  }).catch(() => new Promise(() => {}));
+}
+
+async function waitForFinalChatHedge(vercelHedge, renderHedge) {
+  vercelHedge.startNow();
+  renderHedge.startNow();
+
+  const vercelWinner = finalChatHedgePromise(vercelHedge, 'vercel');
+  const renderWinner = finalChatHedgePromise(renderHedge, 'render-relay');
+  const bothSettled = Promise.all([vercelHedge.promise, renderHedge.promise]).then(async responses => {
+    for (const response of responses) {
+      if (await isFinalRelayResponse(response)) return response;
+    }
+    return null;
+  });
+
+  const winner = await Promise.race([vercelWinner, renderWinner, bothSettled.then(response => (
+    response ? { source: 'settled', response } : null
+  ))]);
+  if (!winner?.response) return null;
+
+  vercelHedge.cancel();
+  renderHedge.cancel();
+  return winner.response;
 }
 
 async function isFinalRelayResponse(response) {
@@ -460,53 +527,48 @@ async function isFinalRelayResponse(response) {
 
 async function guardedChatFetch(input, init, info, headers, requestId) {
   headers.set('X-OurHome-Request-Id', requestId);
-  const relayHedge = createRelayHedge(info, init, headers);
+  // Keep the Vercel hedge before Netlify's fixed timeout, and start Render Relay
+  // independently at 20 seconds. All three deliveries carry the same idempotency
+  // identity, so the backend joins one generation instead of charging twice.
+  const vercelHedge = createRelayHedge(info, init, headers);
+  const renderHedge = createRenderRelayHedge(info, init, headers);
   const primaryPromise = nativeFetch(input, { ...init, headers }).then(
     response => ({ source: 'primary', response }),
     error => ({ source: 'primary-error', error }),
   );
-  const relayWinnerPromise = relayHedge.promise
-    .then(async response => (
-      await isFinalRelayResponse(response)
-        ? { source: 'relay', response }
-        : new Promise(() => {})
-    ))
-    .catch(() => new Promise(() => {}));
-  const firstResult = await Promise.race([primaryPromise, relayWinnerPromise]);
-  if (firstResult.source === 'relay') {
-    relayHedge.cancel();
+  const firstResult = await Promise.race([
+    primaryPromise,
+    finalChatHedgePromise(vercelHedge, 'vercel'),
+    finalChatHedgePromise(renderHedge, 'render-relay'),
+  ]);
+
+  if (firstResult.source === 'vercel' || firstResult.source === 'render-relay') {
+    vercelHedge.cancel();
+    renderHedge.cancel();
     forgetPendingSend(info, requestId);
     return firstResult.response;
   }
 
-  let response;
-  try {
-    if (firstResult.source === 'primary-error') throw firstResult.error;
-    response = firstResult.response;
-  } catch (error) {
-    // The primary edge may fail before or after the backend accepted the POST.
-    // Try Vercel's longer proxy first, then Render's long-timeout relay. Both reuse
-    // the exact request id, body and auth, so backend idempotency joins/replays the
-    // original generation instead of billing for a second one. If both routes fail,
-    // fall back to history-only recovery as before.
-    const relayed = await relayAfterPrimaryFailure(relayHedge, info, init, headers);
+  const cancelHedges = () => {
+    vercelHedge.cancel();
+    renderHedge.cancel();
+  };
+
+  if (firstResult.source === 'primary-error') {
+    const relayed = await waitForFinalChatHedge(vercelHedge, renderHedge);
     if (relayed) {
-      let relayBody = null;
-      try { relayBody = await relayed.clone().json(); } catch { /* handled by history recovery */ }
-      if (relayed.ok || (!relayed.ok && relayBody?.userMessage)) {
-        forgetPendingSend(info, requestId);
-        return relayed;
-      }
+      forgetPendingSend(info, requestId);
+      return relayed;
     }
-    return recoverChatResponse(info, headers, requestId, error);
+    cancelHedges();
+    return recoverChatResponse(info, headers, requestId, firstResult.error);
   }
 
-  // Successful Chat responses are already consumed by the caller. Do not
-  // clone + parse the full payload here a second time; thinking responses can
-  // be large, and this duplicate parse made the main Chat feel unnecessarily
-  // sluggish after generation finished.
+  const response = firstResult.response;
+  // Successful Chat responses are consumed by the caller. Do not clone + parse
+  // the full payload here a second time; large thinking responses pay that cost.
   if (response.ok) {
-    relayHedge.cancel();
+    cancelHedges();
     forgetPendingSend(info, requestId);
     return response;
   }
@@ -522,33 +584,23 @@ async function guardedChatFetch(input, init, info, headers, requestId) {
 
   // A structured backend generation error is final. It must not be hidden behind
   // a long delivery probe, and it must never trigger another model request.
-  if (RELAYABLE_CHAT_STATUS.has(response.status) && !(jsonReadable && parsed?.userMessage)) {
-    const relayed = await relayAfterPrimaryFailure(relayHedge, info, init, headers);
-    if (relayed) {
-      let relayBody = null;
-      try { relayBody = await relayed.clone().json(); } catch { /* handled by recovery below */ }
-      const relayHasFinalError = !relayed.ok && relayBody?.userMessage;
-      if (relayed.ok || relayHasFinalError) {
-        relayHedge.cancel();
-        forgetPendingSend(info, requestId);
-        return relayed;
-      }
-      response = relayed;
-      parsed = relayBody;
-      jsonReadable = Boolean(relayBody);
-    }
-  }
-
-  relayHedge.cancel();
-  if (!response.ok && jsonReadable && parsed?.userMessage) {
+  if (jsonReadable && parsed?.userMessage) {
+    cancelHedges();
     forgetPendingSend(info, requestId);
     return response;
   }
 
-  if (!jsonReadable || RETRYABLE_CHAT_STATUS.has(response.status)) {
+  if (RELAYABLE_CHAT_STATUS.has(response.status)) {
+    const relayed = await waitForFinalChatHedge(vercelHedge, renderHedge);
+    if (relayed) {
+      forgetPendingSend(info, requestId);
+      return relayed;
+    }
+    cancelHedges();
     return recoverChatResponse(info, headers, requestId);
   }
 
+  cancelHedges();
   forgetPendingSend(info, requestId);
   return response;
 }
@@ -611,5 +663,10 @@ export const __chatNetworkGuardTest = {
     relayColdStartRetryDelaysMs = Array.isArray(value)
       ? value.map(Number).filter(delay => Number.isFinite(delay) && delay >= 0).slice(0, 10)
       : [...DEFAULT_RELAY_COLD_START_RETRY_DELAYS_MS];
+  },
+  setRenderRelayHedgeDelayForTest(value) {
+    chatRenderRelayHedgeDelayMs = Number.isFinite(Number(value))
+      ? Math.max(0, Number(value))
+      : CHAT_RENDER_RELAY_HEDGE_DELAY_MS;
   },
 };
