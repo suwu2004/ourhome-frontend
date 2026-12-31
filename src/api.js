@@ -158,7 +158,7 @@ async function retryGenerationViaRelay(url, options, headers, originalResponse, 
     if (attempt < generationRelayRetryDelaysMs.length) {
       if (signal?.aborted) break;
       const delay = Math.min(generationRelayRetryDelaysMs[attempt], Math.max(0, deadline - Date.now()));
-      if (delay <= 0) break;
+      if (delay < 0) break;
       await wait(delay);
     }
   }
