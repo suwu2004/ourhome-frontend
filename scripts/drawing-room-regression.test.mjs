@@ -32,10 +32,19 @@ test('drawing room keeps one-sentence generation with private cloud mini-album c
   assert.match(drawing, /画笔暂时没有接上生图接口/);
 });
 
-test('drawing room uses the direct Render backend so Vercel /api rewrites cannot swallow drawing mutations', () => {
-  assert.match(drawing, /DIRECT_BACKEND/);
-  assert.match(drawing, /DRAWING_BACKEND/);
-  assert.match(drawing, /drawingUrl\('\/drawing\/generate'\)/);
-  assert.match(drawing, /drawingUrl\(`\/drawing\/history/);
-  assert.doesNotMatch(drawing, /apiFetch\(\`\$\{BACKEND\}\/drawing\/generate/);
+test('drawing history uses the API gateway for safe GET failover while mutations stay on direct Render', () => {
+  assert.ok(drawing.includes('const drawingHistoryUrl = path => `${BACKEND}${path}`;'));
+  assert.ok(drawing.includes('apiFetch(drawingHistoryUrl(`/drawing/history?limit=${HISTORY_LIMIT}`))'));
+  assert.ok(drawing.includes("apiFetch(drawingUrl('/drawing/generate')"));
+  assert.ok(drawing.includes("apiFetch(drawingUrl(`/drawing/history/${encodeURIComponent(item.id)}`), { method: 'DELETE' })"));
+  assert.ok(drawing.includes('DIRECT_BACKEND'));
+  assert.ok(drawing.includes('DRAWING_BACKEND'));
+});
+
+test('history request failures are not presented as an empty album and can be retried', () => {
+  assert.ok(drawing.includes("const [historyError, setHistoryError] = useState('')"));
+  assert.ok(drawing.includes('小画册暂时没连上'));
+  assert.ok(drawing.includes('重新加载'));
+  assert.ok(drawing.includes("historyError ? '连接异常'"));
+  assert.ok(drawing.includes('小画册返回的数据格式不正确'));
 });
