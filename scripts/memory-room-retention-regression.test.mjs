@@ -4,13 +4,14 @@ import { readFile } from 'node:fs/promises';
 
 const room = await readFile(new URL('../src/MemoryRoom.jsx', import.meta.url), 'utf8');
 
-test('older unfinished memory remains visible in the active temporary-memory list', () => {
-  assert.match(room, /setWorkingMemories\(Array\.isArray\(payload\?\.openMarks\) \? payload\.openMarks : \[\]\)/);
+test('active temporary memories are bounded by 72 hours even when unfinished', () => {
+  assert.match(room, /const TEMPORARY_MEMORY_WINDOW_MS = 72 \* 60 \* 60 \* 1000/);
   assert.match(room, /const activeWorkingMemories = useMemo\([\s\S]*workingMemories\.filter/);
-  assert.match(room, /memory\.should_continue \? '未完成事项 · 不会因72小时窗口自动到期'/);
-  assert.doesNotMatch(room, /activeWorkingMemories[\s\S]{0,300}updated_at/);
+  assert.match(room, /Date\.parse\(memory\.updated_at \|\| memory\.created_at \|\| ''\)/);
+  assert.match(room, /lastTouchedAt >= cutoff/);
+  assert.match(room, /expiresAt > now/);
+  assert.doesNotMatch(room, /不会因72小时窗口自动到期/);
 });
-
 test('historical list is reserved for archived, expired, and explicitly resolved items', () => {
   assert.match(room, /\['archived', 'expired', 'resolved'\]\.includes\(memory\.status\)/);
   assert.match(room, /历史临时记忆/);

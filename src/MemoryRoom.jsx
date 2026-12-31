@@ -5,6 +5,8 @@ import './MemoryRoom.css';
 
 const TheaterRuleLibrary = lazy(() => import('./TheaterRuleLibrary.jsx'));
 const WorldbookLibrary = lazy(() => import('./WorldbookLibrary.jsx'));
+
+const TEMPORARY_MEMORY_WINDOW_MS = 72 * 60 * 60 * 1000;
 const LuzeStyleLibrary = lazy(() => import('./LuzeStyleLibrary.jsx'));
 
 const MEMORY_LAYER_TABS = [
@@ -186,7 +188,15 @@ export function MemoryRoom({
     [memories],
   );
   const activeWorkingMemories = useMemo(
-    () => workingMemories.filter(memory => !memory.expires_at || Date.parse(memory.expires_at) > Date.now()),
+    () => {
+      const now = Date.now();
+      const cutoff = now - TEMPORARY_MEMORY_WINDOW_MS;
+      return workingMemories.filter(memory => {
+        const lastTouchedAt = Date.parse(memory.updated_at || memory.created_at || '');
+        const expiresAt = memory.expires_at ? Date.parse(memory.expires_at) : Number.POSITIVE_INFINITY;
+        return Number.isFinite(lastTouchedAt) && lastTouchedAt >= cutoff && expiresAt > now;
+      });
+    },
     [workingMemories],
   );
   const historicalWorkingMemories = useMemo(
@@ -350,7 +360,7 @@ export function MemoryRoom({
                       ))}
                     </details>
                   )}
-                  <div style={{ marginTop: 6, fontSize: 9.5, color: C.mutedLight }}>{memory.should_continue ? '未完成事项 · 不会因72小时窗口自动到期' : (memory.expires_at ? `按记录保留至 ${displayDate(memory.expires_at)}` : '未设置固定到期时间')}</div>
+                  <div style={{ marginTop: 6, fontSize: 9.5, color: C.mutedLight }}>{memory.should_continue ? '待续事项 · 72小时内有效' : (memory.expires_at ? `按记录保留至 ${displayDate(memory.expires_at)}` : '72小时内有效')}</div>
                 </div>
               ))}
               {!workingLoading && !workingError && (
