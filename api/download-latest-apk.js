@@ -51,7 +51,7 @@ export default async function handler(req, res) {
   res.setHeader('Cache-Control', 'public, max-age=60, s-maxage=60, stale-while-revalidate=300');
 
   const contentLength = upstream.headers.get('content-length');
-  if (contentLength && /^\\d+$/.test(contentLength)) {
+  if (contentLength && Number.isSafeInteger(Number(contentLength)) && Number(contentLength) > 0) {
     res.setHeader('Content-Length', contentLength);
   }
 
