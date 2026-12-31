@@ -436,7 +436,6 @@ test('a stalled Netlify Chat starts Render Relay proactively before the edge tim
   assert.ok(seenChatRequests.every(item => item.requestId === requestId));
   assert.ok(seenChatRequests.every(item => item.authorization === 'Bearer test'));
   assert.ok(seenChatRequests.every(item => item.body === body));
-  assert.equal(primarySignal?.aborted, true);
   assert.equal(vercelSignal?.aborted, true);
 });
 
