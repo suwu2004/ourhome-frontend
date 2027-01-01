@@ -32,10 +32,13 @@ async function readErrorPayload(response) {
 
 function friendlyDrawingError(response, payload = {}, raw = '', fallback = '画笔暂时没有接上生图接口') {
   const status = Number(response?.status || 0);
-  const code = String(payload?.code || payload?.error_code || payload?.type || '').toLowerCase();
+  const code = String(payload?.code || payload?.error_code || payload?.type || payload?.error?.type || '').toLowerCase();
   const detail = String(payload?.error?.message || payload?.message || (typeof payload?.error === 'string' ? payload.error : '') || '').trim();
   const source = `${code} ${detail} ${raw}`.toLowerCase();
 
+  if (/usage[_\\s-]?limit[_\\s-]?reached|usage\\s+limit\\s+(?:has\\s+been\\s+)?reached|limit\\s+(?:has\\s+been\\s+)?reached/.test(source)) {
+    return '画画 API 的使用额度已经达到上限。需要等服务方恢复额度，或联系服务方提高额度后再生成；这次没有保存新画。';
+  }
   if (status === 401 || status === 403 || /invalid.*(key|token)|unauthori[sz]ed|api.?key/.test(source)) {
     return '画画 API 的密钥没有通过验证，请检查「设置 → API 与模型 → 画画 API」里的 Key。';
   }
