@@ -48,3 +48,9 @@ test('history request failures are not presented as an empty album and can be re
   assert.ok(drawing.includes("historyError ? '连接异常'"));
   assert.ok(drawing.includes('小画册返回的数据格式不正确'));
 });
+
+test('drawing room explains upstream image usage-limit errors instead of reporting an invalid image format', () => {
+  assert.ok(drawing.includes('payload?.error?.type'));
+  assert.ok(drawing.includes('使用额度已经达到上限'));
+  assert.ok(drawing.includes('这次没有保存新画'));
+});
